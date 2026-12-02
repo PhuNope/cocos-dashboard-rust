@@ -5,39 +5,41 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 
 ## State (2026-12-03)
 
-- Repo: [cocos-dashboard-rust](https://github.com/PhuNope/cocos-dashboard-rust). Build từ source chỉ khi editor được clone cạnh thư mục này với tên `app` (`cocos-shared = { path = "../app/cocos-shared" }`). Đó là layout dev, không phải cách cài của người dùng.
-- Người dùng chỉ tải Dashboard. Dashboard lấy editor bằng một trong ba nguồn: bản Release `v*`, git `main` của `cocos-editor-rust`, hoặc folder custom. Chi tiết: phase D0 trong `docs/DEVELOPMENT_PLAN.md`.
-- Layer: `model.rs` ← `service.rs` qua `ports.rs` ← `infra.rs` + `ui.rs`.
-- Đã có: project list, template, engine catalog, `editor_path`, mở editor bằng `EditorArgs`, double-click, trash, menu.
-- Chưa có: `ManagedEditor`, màn ba nguồn, tải release, clone git. Danh sách release sẽ trống đến khi chủ repo tạo tag.
+- Repo: [cocos-dashboard-rust](https://github.com/PhuNope/cocos-dashboard-rust). Build từ source chỉ khi editor được clone cạnh thư mục này với tên `app`.
+- D0 đã có code: `EditorOrigin` / `ManagedEditor` trong `model.rs`, port `EditorInstaller`, use case trong `service.rs`, `GitHubEditorInstaller` trong `infra.rs`. UI tab Engines: Download release, Get latest / Build, Use folder.
+- `editor_path` cũ vẫn đọc được. Bản active (file còn) thắng. Open khi chưa có editor chuyển sang tab Engines.
+- Git remote và repo release cố định `PhuNope/cocos-editor-rust`. Không tự tag.
+- Chưa có GitHub Release, nên Download hiện danh sách trống cho đến khi chủ repo chốt tag.
 - Workflow: push `main`. Tag và release chỉ khi chủ repo chốt.
-- Phiên này chỉ sửa docs.
 
 ## Phiên này đã làm
 
-- Viết lại plan: D0 là cửa vào (release / git latest / folder custom). D1 không còn một ô path riêng. Engine không nằm trong bước tải editor.
+- D0.1–D0.4: model, ba use case, màn hình, Open dùng bản active.
+- Test: JSON cũ, folder custom, release giả, git không có binary thì không đổi editor đang dùng.
 
 ## Chưa kiểm chứng
 
-- Double-click và nút trash trên máy thật.
-- Path `dlltool` trong `.cargo/config.toml` là máy Windows cũ.
-- Chưa có code D0, chưa chạy tải GitHub hay git.
+- `cargo test` trên máy không có GTK (link `eframe`). Logic test không mở cửa sổ.
+- curl / git / cargo thật (tải release, clone, build) chưa bấm trên UI.
+- Double-click và trash trên máy thật.
 
 ## Việc kế
 
-1. D0.1–D0.4. Fake port cho HTTP và git. Không spawn editor trong unit test.
-2. Chưa làm tag project (D2) trước khi D0 xong.
+1. D1.3: test bắt chuỗi `EditorArgs` nếu chưa đủ (Open đã đi qua `EditorLauncher::launch`).
+2. Chưa làm tag project (D2) trước khi D0 được chạy trên UI thật.
+3. Không thêm tải engine vào D0.
 
 ## Bẫy
 
 - Emoji glyph ra ô vuông. Dùng `kebab_menu` và `trash_button`.
 - Double-click cả hàng mà nút con vẫn bấm được: `ui.scope_builder(UiBuilder::new().sense(Sense::click()), ...)`.
 - Không depend crate editor. Đổi contract thì đợi repo editor đẩy trước.
-- Không sửa `engine-features` ở repo engine; source nằm ở `app/cocos-shared/engine-features/`.
-- `editor_path` cũ phải vẫn deserialize. Đừng đổi tên field đó.
-- Git latest không được tự `cargo build` nếu user chưa bấm Build.
+- `editor_path` cũ phải vẫn deserialize.
+- Git latest không tự `cargo build`. Nút Build chỉ chạy sau khi checkout đã có `.git`, và chỉ khi có `cargo`.
+- `GitHubEditorInstaller` cần `curl` và `git` trên PATH.
 
 ## Log
 
-- 2026-12-03 — Plan D0: user chỉ tải Dashboard; editor từ release, git main, hoặc folder. Không đổi Rust.
+- 2026-12-03 — Code D0: release / git main / folder custom. Chưa tag.
+- 2026-12-03 — Plan D0: user chỉ tải Dashboard. Không đổi Rust.
 - 2026-12-03 — Thêm development plan + handoff. Không đổi Rust.

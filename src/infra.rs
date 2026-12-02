@@ -6,10 +6,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::Receiver;
 
-use super::model::{DashboardState, EngineEntry, EngineSource, ProjectTemplate};
-use super::ports::{DashboardStore, EditorLauncher, EngineCatalog, ProjectScaffolder};
+use super::model::{DashboardState, EditorRelease, EngineEntry, EngineSource, ProjectTemplate};
+use super::ports::{
+    DashboardStore, EditorInstaller, EditorLauncher, EngineCatalog, ProjectScaffolder,
+};
 use cocos_shared::contract::{self, EditorArgs};
-use cocos_shared::engines::{EngineEvent, inspect_custom_engine, installed_creators, start_engine_setup};
+use cocos_shared::engines::{
+    EngineEvent, inspect_custom_engine, installed_creators, start_engine_setup,
+};
 
 const TEMPLATES: &str = include_str!("../data/templates.json");
 
@@ -20,13 +24,18 @@ pub struct JsonDashboardStore {
 
 impl JsonDashboardStore {
     pub fn default_location() -> Self {
-        Self { file: contract::config_dir().join("dashboard.json") }
+        Self {
+            file: contract::config_dir().join("dashboard.json"),
+        }
     }
 }
 
 impl DashboardStore for JsonDashboardStore {
     fn load(&self) -> DashboardState {
-        fs::read_to_string(&self.file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        fs::read_to_string(&self.file)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
     }
 
     fn save(&self, s: &DashboardState) -> Result<(), String> {
@@ -34,7 +43,11 @@ impl DashboardStore for JsonDashboardStore {
             fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
         let tmp = self.file.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_string_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        fs::write(
+            &tmp,
+            serde_json::to_string_pretty(s).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
         fs::rename(&tmp, &self.file).map_err(|e| e.to_string())
     }
 }
@@ -45,13 +58,25 @@ impl EngineCatalog for CreatorEngineCatalog {
     fn discover_builtin(&self) -> Vec<EngineEntry> {
         installed_creators(&[])
             .into_iter()
-            .map(|c| EngineEntry { id: format!("builtin:{}", c.version), name: "Cocos Creator".into(), version: c.version, path: c.engine, source: EngineSource::Builtin })
+            .map(|c| EngineEntry {
+                id: format!("builtin:{}", c.version),
+                name: "Cocos Creator".into(),
+                version: c.version,
+                path: c.engine,
+                source: EngineSource::Builtin,
+            })
             .collect()
     }
 
     fn inspect_custom(&self, path: &Path) -> Result<EngineEntry, String> {
         let (name, version) = inspect_custom_engine(path)?;
-        Ok(EngineEntry { id: format!("custom:{}", path.display()), name, version, path: path.to_path_buf(), source: EngineSource::Custom })
+        Ok(EngineEntry {
+            id: format!("custom:{}", path.display()),
+            name,
+            version,
+            path: path.to_path_buf(),
+            source: EngineSource::Custom,
+        })
     }
 
     fn create_custom(&self, source: &Path, target: &Path) -> Result<Receiver<EngineEvent>, String> {
@@ -67,8 +92,15 @@ impl ProjectScaffolder for DataScaffolder {
     }
 
     fn create(&self, folder: &Path, t: &ProjectTemplate) -> Result<(), String> {
-        if folder.exists() && fs::read_dir(folder).map(|mut r| r.next().is_some()).unwrap_or(false) {
-            return Err(format!("{} already exists and isn't empty", folder.display()));
+        if folder.exists()
+            && fs::read_dir(folder)
+                .map(|mut r| r.next().is_some())
+                .unwrap_or(false)
+        {
+            return Err(format!(
+                "{} already exists and isn't empty",
+                folder.display()
+            ));
         }
         fs::create_dir_all(folder.join("assets")).map_err(|e| e.to_string())?;
         for (rel, text) in &t.files {
@@ -94,15 +126,29 @@ pub struct ProcessEditorLauncher;
 
 impl EditorLauncher for ProcessEditorLauncher {
     fn locate(&self, configured: Option<&Path>) -> Option<PathBuf> {
-        configured.filter(|p| p.is_file()).map(Path::to_path_buf).or_else(|| contract::locate_program(contract::EDITOR_PROGRAM, contract::EDITOR_REPO))
+        configured
+            .filter(|p| p.is_file())
+            .map(Path::to_path_buf)
+            .or_else(|| contract::locate_program(contract::EDITOR_PROGRAM, contract::EDITOR_REPO))
     }
 
     fn launch(&self, editor: &Path, project: &Path, engine: &Path) -> Result<(), String> {
         if !editor.is_file() {
-            return Err(format!("The editor program wasn't found at {}", editor.display()));
+            return Err(format!(
+                "The editor program wasn't found at {}",
+                editor.display()
+            ));
         }
-        let args = EditorArgs { project: Some(project.to_path_buf()), engine: Some(engine.to_path_buf()), from_dashboard: true };
-        Command::new(editor).args(args.to_args()).spawn().map(|_| ()).map_err(|e| e.to_string())
+        let args = EditorArgs {
+            project: Some(project.to_path_buf()),
+            engine: Some(engine.to_path_buf()),
+            from_dashboard: true,
+        };
+        Command::new(editor)
+            .args(args.to_args())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     fn reveal(&self, folder: &Path) -> Result<(), String> {
@@ -113,5 +159,171 @@ impl EditorLauncher for ProcessEditorLauncher {
 /// The editor repository's sample project, found above the editor program
 /// (`<editor repo>/target/debug/cocos_editor_rs` -> `<editor repo>/sample-project`).
 pub fn sample_project_near(editor: &Path) -> Option<PathBuf> {
-    editor.ancestors().skip(1).take(5).map(|a| a.join("sample-project")).find(|p| p.join("assets").is_dir())
+    editor
+        .ancestors()
+        .skip(1)
+        .take(5)
+        .map(|a| a.join("sample-project"))
+        .find(|p| p.join("assets").is_dir())
+}
+
+const EDITOR_GIT: &str = "https://github.com/PhuNope/cocos-editor-rust.git";
+const EDITOR_RELEASES: &str = "https://api.github.com/repos/PhuNope/cocos-editor-rust/releases";
+
+/// Downloads a tagged editor, or clones `main`, into the shared settings folder.
+pub struct GitHubEditorInstaller;
+
+impl EditorInstaller for GitHubEditorInstaller {
+    fn editors_root(&self) -> PathBuf {
+        contract::config_dir().join("editors")
+    }
+
+    fn list_releases(&self) -> Result<Vec<EditorRelease>, String> {
+        let body = curl_text(EDITOR_RELEASES)?;
+        let raw: Vec<GhRelease> =
+            serde_json::from_str(&body).map_err(|e| format!("editor releases: {e}"))?;
+        let want = contract::exe_name(contract::EDITOR_PROGRAM);
+        Ok(raw
+            .into_iter()
+            .filter_map(|r| {
+                let asset = r.assets.into_iter().find(|a| a.name == want)?;
+                Some(EditorRelease {
+                    tag: r.tag_name,
+                    asset_name: asset.name,
+                })
+            })
+            .collect())
+    }
+
+    fn download_release(
+        &self,
+        tag: &str,
+        asset_name: &str,
+        dest_dir: &Path,
+    ) -> Result<PathBuf, String> {
+        if asset_name != contract::exe_name(contract::EDITOR_PROGRAM) {
+            return Err(format!("{asset_name} is not the editor program"));
+        }
+        fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
+        let dest = dest_dir.join(asset_name);
+        let url = format!(
+            "https://github.com/PhuNope/cocos-editor-rust/releases/download/{tag}/{asset_name}"
+        );
+        let status = Command::new("curl")
+            .args(["-fL", "--retry", "2", "-o"])
+            .arg(&dest)
+            .arg(&url)
+            .status()
+            .map_err(|e| format!("curl: {e}"))?;
+        if !status.success() {
+            let _ = fs::remove_file(&dest);
+            return Err(format!("download of {tag} failed ({status})"));
+        }
+        Ok(dest)
+    }
+
+    fn sync_git(&self, dest: &Path) -> Result<(), String> {
+        if dest.join(".git").is_dir() {
+            return git_ok(Command::new("git").arg("-C").arg(dest).args([
+                "pull",
+                "--ff-only",
+                "origin",
+                "main",
+            ]));
+        }
+        if dest.exists()
+            && fs::read_dir(dest)
+                .map(|mut r| r.next().is_some())
+                .unwrap_or(false)
+        {
+            return Err(format!(
+                "{} exists and is not an editor checkout",
+                dest.display()
+            ));
+        }
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        git_ok(
+            Command::new("git")
+                .args(["clone", "--depth", "1", "--branch", "main", EDITOR_GIT])
+                .arg(dest),
+        )
+    }
+
+    fn cargo_available(&self) -> bool {
+        Command::new("cargo")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+
+    fn start_build(
+        &self,
+        checkout: &Path,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        let dir = checkout.to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = Command::new("cargo")
+                .args(["build", "--release"])
+                .current_dir(&dir)
+                .status()
+                .map_err(|e| format!("cargo: {e}"))
+                .and_then(|s| {
+                    if s.success() {
+                        Ok(())
+                    } else {
+                        Err(format!("cargo build --release failed ({s})"))
+                    }
+                });
+            let _ = tx.send(result);
+        });
+        Ok(rx)
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct GhRelease {
+    tag_name: String,
+    assets: Vec<GhAsset>,
+}
+
+#[derive(serde::Deserialize)]
+struct GhAsset {
+    name: String,
+}
+
+fn curl_text(url: &str) -> Result<String, String> {
+    let out = Command::new("curl")
+        .args([
+            "-fsSL",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: cocos-dashboard",
+            url,
+        ])
+        .output()
+        .map_err(|e| format!("curl is required to reach GitHub ({e})"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "GitHub: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    String::from_utf8(out.stdout).map_err(|e| e.to_string())
+}
+
+fn git_ok(mut cmd: Command) -> Result<(), String> {
+    let out = cmd.output().map_err(|e| format!("git: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "git: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
 }

@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex};
 
 use egui::{RichText, Ui};
 
-use super::infra::{CreatorEngineCatalog, DataScaffolder, JsonDashboardStore, ProcessEditorLauncher};
+use super::infra::{
+    CreatorEngineCatalog, DataScaffolder, GitHubEditorInstaller, JsonDashboardStore,
+    ProcessEditorLauncher,
+};
 use super::model::EngineSource;
 use super::service::DashboardService;
 use cocos_shared::engines::EngineEvent;
@@ -36,12 +39,21 @@ pub struct DashboardApp {
     engine_path: String,
     copy_from: String,
     copy_to: String,
-    /// The "Editor program" field (empty: found automatically).
-    editor_path: String,
+    editor_folder: String,
+    release_tags: Vec<String>,
+    release_pick: String,
+    releases_note: String,
+    releases_loaded: bool,
+    editor_build: Option<Receiver<Result<(), String>>>,
     job: Option<(PathBuf, Receiver<EngineEvent>)>,
     job_log: Vec<String>,
     error: Option<String>,
-    screenshot: Option<(PathBuf, u32, bool, Arc<Mutex<Option<Arc<egui::ColorImage>>>>)>,
+    screenshot: Option<(
+        PathBuf,
+        u32,
+        bool,
+        Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
+    )>,
 }
 
 impl DashboardApp {
@@ -54,15 +66,18 @@ impl DashboardApp {
             Box::new(CreatorEngineCatalog),
             Box::new(DataScaffolder),
             Box::new(ProcessEditorLauncher),
+            Box::new(GitHubEditorInstaller),
         );
         // First run: list the editor repository's sample project, when the editor is found.
         if first_run
             && screenshot.is_none()
-            && let Some(sample) = svc.editor_program().as_deref().and_then(super::infra::sample_project_near)
+            && let Some(sample) = svc
+                .editor_program()
+                .as_deref()
+                .and_then(super::infra::sample_project_near)
         {
             let _ = svc.add_existing(&sample);
         }
-        let editor_path = svc.state.editor_path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
         let copy_to = std::env::current_exe()
             .ok()
             .and_then(|p| p.ancestors().nth(4).map(|a| a.join("engine")))
@@ -77,7 +92,12 @@ impl DashboardApp {
             engine_path: String::new(),
             copy_from: String::new(),
             copy_to,
-            editor_path,
+            editor_folder: String::new(),
+            release_tags: Vec::new(),
+            release_pick: String::new(),
+            releases_note: String::new(),
+            releases_loaded: false,
+            editor_build: None,
             job: None,
             job_log: Vec::new(),
             error: None,
@@ -103,11 +123,25 @@ impl DashboardApp {
         ui.horizontal(|ui| {
             if ui.button(RichText::new("+ New Project").strong()).clicked() {
                 let engine = self.svc.default_engine().map(|e| e.id).unwrap_or_default();
-                let template = self.svc.templates().first().map(|t| t.id.clone()).unwrap_or_default();
-                self.new_project = Some(NewProject { name: "NewProject".into(), location: self.svc.projects_folder().display().to_string(), template, engine });
+                let template = self
+                    .svc
+                    .templates()
+                    .first()
+                    .map(|t| t.id.clone())
+                    .unwrap_or_default();
+                self.new_project = Some(NewProject {
+                    name: "NewProject".into(),
+                    location: self.svc.projects_folder().display().to_string(),
+                    template,
+                    engine,
+                });
             }
             ui.separator();
-            ui.add(egui::TextEdit::singleline(&mut self.add_path).hint_text("Folder of an existing project").desired_width(320.0));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.add_path)
+                    .hint_text("Folder of an existing project")
+                    .desired_width(320.0),
+            );
             if ui.button("Add").clicked() {
                 let p = PathBuf::from(self.add_path.trim().trim_matches('"'));
                 let r = self.svc.add_existing(&p);
@@ -116,7 +150,11 @@ impl DashboardApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search projects").desired_width(200.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text("Search projects")
+                        .desired_width(200.0),
+                );
             });
         });
         ui.separator();
@@ -126,7 +164,12 @@ impl DashboardApp {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new("No projects yet").size(16.0));
-                ui.label(RichText::new("Create one with New Project, or add an existing project folder.").color(pal.text_weak));
+                ui.label(
+                    RichText::new(
+                        "Create one with New Project, or add an existing project folder.",
+                    )
+                    .color(pal.text_weak),
+                );
             });
             return;
         }
@@ -150,8 +193,7 @@ impl DashboardApp {
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.add_enabled(exists, egui::Button::new(RichText::new("Open").strong()).min_size(egui::vec2(70.0, 26.0))).clicked() {
-                                let r = self.svc.open_project(&p.path);
-                                self.report(r);
+                                self.open_project(&p.path);
                             }
                             if theme::trash_button(ui, 26.0, "Remove from the list (the project's files are kept)").clicked() {
                                 self.svc.remove_project(&p.path);
@@ -159,8 +201,7 @@ impl DashboardApp {
                             let menu_rect = ui.allocate_exact_size(egui::vec2(22.0, 26.0), egui::Sense::hover()).0;
                             theme::kebab_menu(ui, Some(menu_rect), ("project-menu", &p.path), |ui| {
                                 if ui.button("Open").clicked() {
-                                    let r = self.svc.open_project(&p.path);
-                                    self.report(r);
+                                    self.open_project(&p.path);
                                     ui.close();
                                 }
                                 if ui.button("Show in folder").clicked() {
@@ -188,8 +229,7 @@ impl DashboardApp {
                 });
                 });
                 if card.response.double_clicked() && exists {
-                    let r = self.svc.open_project(&p.path);
-                    self.report(r);
+                    self.open_project(&p.path);
                 }
                 card.response.on_hover_text(if exists { "Double-click to open" } else { "The folder is missing" });
                 ui.add_space(4.0);
@@ -198,46 +238,78 @@ impl DashboardApp {
     }
 
     fn new_project_window(&mut self, ctx: &egui::Context) {
-        let Some(np) = &mut self.new_project else { return };
+        let Some(np) = &mut self.new_project else {
+            return;
+        };
         let mut open = true;
         let mut create = false;
         let templates = self.svc.templates();
         let engines = self.svc.engines();
-        egui::Window::new("New Project").open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
-            egui::Grid::new("np").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                ui.label("Name");
-                ui.text_edit_singleline(&mut np.name);
-                ui.end_row();
-                ui.label("Location");
-                ui.add(egui::TextEdit::singleline(&mut np.location).desired_width(320.0));
-                ui.end_row();
-                ui.label("Engine");
-                let label = engines.iter().find(|e| e.id == np.engine).map(|e| e.label()).unwrap_or_else(|| "none found".into());
-                egui::ComboBox::from_id_salt("np-engine").selected_text(label).width(320.0).show_ui(ui, |ui| {
-                    for e in &engines {
-                        ui.selectable_value(&mut np.engine, e.id.clone(), e.label());
-                    }
-                });
-                ui.end_row();
+        egui::Window::new("New Project")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.0)
+            .show(ctx, |ui| {
+                egui::Grid::new("np")
+                    .num_columns(2)
+                    .spacing([12.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label("Name");
+                        ui.text_edit_singleline(&mut np.name);
+                        ui.end_row();
+                        ui.label("Location");
+                        ui.add(egui::TextEdit::singleline(&mut np.location).desired_width(320.0));
+                        ui.end_row();
+                        ui.label("Engine");
+                        let label = engines
+                            .iter()
+                            .find(|e| e.id == np.engine)
+                            .map(|e| e.label())
+                            .unwrap_or_else(|| "none found".into());
+                        egui::ComboBox::from_id_salt("np-engine")
+                            .selected_text(label)
+                            .width(320.0)
+                            .show_ui(ui, |ui| {
+                                for e in &engines {
+                                    ui.selectable_value(&mut np.engine, e.id.clone(), e.label());
+                                }
+                            });
+                        ui.end_row();
+                    });
+                ui.add_space(6.0);
+                ui.label(RichText::new("Template").strong());
+                for t in &templates {
+                    ui.radio_value(
+                        &mut np.template,
+                        t.id.clone(),
+                        RichText::new(&t.name).strong(),
+                    );
+                    ui.label(RichText::new(&t.description).small().weak());
+                }
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(format!(
+                        "Creates {}",
+                        PathBuf::from(&np.location).join(&np.name).display()
+                    ))
+                    .small()
+                    .weak(),
+                );
+                if ui.button(RichText::new("Create & Open").strong()).clicked() {
+                    create = true;
+                }
             });
-            ui.add_space(6.0);
-            ui.label(RichText::new("Template").strong());
-            for t in &templates {
-                ui.radio_value(&mut np.template, t.id.clone(), RichText::new(&t.name).strong());
-                ui.label(RichText::new(&t.description).small().weak());
-            }
-            ui.add_space(8.0);
-            ui.label(RichText::new(format!("Creates {}", PathBuf::from(&np.location).join(&np.name).display())).small().weak());
-            if ui.button(RichText::new("Create & Open").strong()).clicked() {
-                create = true;
-            }
-        });
         if create {
             let np = self.new_project.take().expect("open");
-            let r = self.svc.create_project(&np.name, &PathBuf::from(np.location.trim()), &np.template, &np.engine);
+            let r = self.svc.create_project(
+                &np.name,
+                &PathBuf::from(np.location.trim()),
+                &np.template,
+                &np.engine,
+            );
             if let Some(folder) = self.report(r) {
-                let r = self.svc.open_project(&folder);
-                self.report(r);
+                self.open_project(&folder);
             } else {
                 self.new_project = Some(np);
             }
@@ -246,27 +318,168 @@ impl DashboardApp {
         }
     }
 
-    /// Which editor program "Open" starts: typed, or found beside the Dashboard / in a sibling
-    /// checkout of the editor repository.
-    fn editor_program(&mut self, ui: &mut Ui) {
-        let pal = theme::palette(ui);
-        ui.label(RichText::new("Editor program").strong());
-        let found = self.svc.editor_program();
-        ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.editor_path).hint_text("Empty: find it automatically").desired_width(520.0));
-            if ui.button("Save").clicked() {
-                let p = self.editor_path.trim().trim_matches('"').to_owned();
-                self.svc.set_editor_program(Some(PathBuf::from(p)));
+    fn open_project(&mut self, folder: &std::path::Path) {
+        if self.svc.editor_program().is_none() {
+            self.tab = Tab::Engines;
+            self.error =
+                Some("No editor yet. Choose a release, git main, or a custom folder.".into());
+            return;
+        }
+        let r = self.svc.open_project(folder);
+        self.report(r);
+    }
+
+    fn load_releases(&mut self) {
+        self.releases_loaded = true;
+        match self.svc.list_releases() {
+            Ok(list) => {
+                self.release_pick = list.first().map(|r| r.tag.clone()).unwrap_or_default();
+                self.releases_note = if list.is_empty() {
+                    "No tagged release for this OS yet. Use git main or a custom folder.".into()
+                } else {
+                    String::new()
+                };
+                self.release_tags = list.into_iter().map(|r| r.tag).collect();
             }
-            if ui.button("Find automatically").on_hover_text("Beside the Dashboard, or in a sibling checkout of the editor repository (app/target/release or debug)").clicked() {
-                self.editor_path.clear();
-                self.svc.set_editor_program(None);
+            Err(e) => {
+                self.release_tags.clear();
+                self.releases_note = e;
+            }
+        }
+    }
+
+    /// Which editor program "Open" starts.
+    fn editor_program(&mut self, ui: &mut Ui) {
+        if !self.releases_loaded {
+            self.load_releases();
+        }
+        let pal = theme::palette(ui);
+        ui.label(RichText::new("Editor").strong());
+        ui.label(
+            RichText::new(
+                "Only the Dashboard is installed first. Pick where the editor comes from.",
+            )
+            .small()
+            .color(pal.text_weak),
+        );
+        match self.svc.active_managed().cloned() {
+            Some(ed) if ed.path.is_file() => {
+                ui.label(
+                    RichText::new(format!(
+                        "Using {} — {}",
+                        ed.source_label(),
+                        ed.path.display()
+                    ))
+                    .small()
+                    .color(pal.text_weak),
+                );
+            }
+            Some(ed) => ui.label(
+                RichText::new(format!(
+                    "{} is missing ({})",
+                    ed.source_label(),
+                    ed.path.display()
+                ))
+                .small()
+                .color(pal.error),
+            ),
+            None => match self.svc.editor_program() {
+                Some(p) => ui.label(
+                    RichText::new(format!("Found {}", p.display()))
+                        .small()
+                        .color(pal.text_weak),
+                ),
+                None => ui.label(RichText::new("No editor yet").small().color(pal.error)),
+            },
+        }
+        if self.svc.managed_editors().len() > 1 {
+            let mut pick = self
+                .svc
+                .active_managed()
+                .map(|e| e.id.clone())
+                .unwrap_or_default();
+            let editors: Vec<_> = self.svc.managed_editors().to_vec();
+            ui.horizontal(|ui| {
+                ui.label("Active");
+                egui::ComboBox::from_id_salt("active-editor")
+                    .selected_text(
+                        editors
+                            .iter()
+                            .find(|e| e.id == pick)
+                            .map(|e| e.source_label())
+                            .unwrap_or_default(),
+                    )
+                    .show_ui(ui, |ui| {
+                        for e in &editors {
+                            ui.selectable_value(&mut pick, e.id.clone(), e.source_label());
+                        }
+                    });
+            });
+            if self.svc.active_managed().map(|e| e.id.as_str()) != Some(pick.as_str()) {
+                self.report(self.svc.select_editor(&pick));
+            }
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new("Version").strong());
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("editor-release")
+                .selected_text(if self.release_pick.is_empty() {
+                    "none".into()
+                } else {
+                    self.release_pick.clone()
+                })
+                .show_ui(ui, |ui| {
+                    for tag in &self.release_tags {
+                        ui.selectable_value(&mut self.release_pick, tag.clone(), tag);
+                    }
+                });
+            if ui.button("Download").clicked() {
+                let tag = self.release_pick.clone();
+                self.report(self.svc.install_release(&tag));
+            }
+            if ui.button("Refresh").clicked() {
+                self.load_releases();
             }
         });
-        match found {
-            Some(p) => ui.label(RichText::new(format!("Opens projects with {}", p.display())).small().color(pal.text_weak)),
-            None => ui.label(RichText::new("No editor program found: build the editor repository (cargo build) or type the path of cocos_editor_rs").small().color(pal.error)),
-        };
+        if !self.releases_note.is_empty() {
+            ui.label(
+                RichText::new(&self.releases_note)
+                    .small()
+                    .color(pal.text_weak),
+            );
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new("Git main").strong());
+        ui.horizontal(|ui| {
+            let busy = self.editor_build.is_some();
+            if ui.add_enabled(!busy, egui::Button::new("Get latest")).clicked() {
+                self.report(self.svc.install_git_latest());
+            }
+            if ui.add_enabled(!busy, egui::Button::new("Build")).on_hover_text("cargo build --release in the git checkout. Does nothing until Get latest has cloned the repo.").clicked() {
+                match self.svc.start_git_build() {
+                    Ok(rx) => self.editor_build = Some(rx),
+                    Err(e) => self.error = Some(e),
+                }
+            }
+            if busy {
+                ui.add(egui::Spinner::new());
+            }
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new("Custom folder").strong());
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.editor_folder)
+                    .hint_text("Folder or path of cocos_editor_rs")
+                    .desired_width(420.0),
+            );
+            if ui.button("Use folder").clicked() {
+                let p = PathBuf::from(self.editor_folder.trim().trim_matches('"'));
+                if self.report(self.svc.use_custom_folder(&p)).is_some() {
+                    self.editor_folder.clear();
+                }
+            }
+        });
         ui.separator();
     }
 
@@ -277,37 +490,61 @@ impl DashboardApp {
         ui.separator();
         let engines = self.svc.engines();
         let default = self.svc.default_engine().map(|e| e.id);
-        egui::Grid::new("engines").num_columns(4).striped(true).spacing([14.0, 6.0]).show(ui, |ui| {
-            for h in ["Engine", "Folder", "Default", ""] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
-            for e in &engines {
-                ui.label(e.label());
-                ui.label(RichText::new(e.path.display().to_string()).small());
-                if ui.radio(default.as_deref() == Some(e.id.as_str()), "").on_hover_text("Engine for new projects").clicked() {
-                    self.svc.set_default_engine(&e.id);
+        egui::Grid::new("engines")
+            .num_columns(4)
+            .striped(true)
+            .spacing([14.0, 6.0])
+            .show(ui, |ui| {
+                for h in ["Engine", "Folder", "Default", ""] {
+                    ui.label(RichText::new(h).strong());
                 }
-                ui.horizontal(|ui| {
-                    if ui.small_button("Show").clicked() {
-                        self.svc.reveal(&e.path);
-                    }
-                    if e.source == EngineSource::Custom && theme::trash_button(ui, 20.0, "Remove this engine from the list (its files are kept)").clicked() {
-                        self.svc.remove_custom_engine(&e.id);
-                    }
-                });
                 ui.end_row();
-            }
-        });
+                for e in &engines {
+                    ui.label(e.label());
+                    ui.label(RichText::new(e.path.display().to_string()).small());
+                    if ui
+                        .radio(default.as_deref() == Some(e.id.as_str()), "")
+                        .on_hover_text("Engine for new projects")
+                        .clicked()
+                    {
+                        self.svc.set_default_engine(&e.id);
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.small_button("Show").clicked() {
+                            self.svc.reveal(&e.path);
+                        }
+                        if e.source == EngineSource::Custom
+                            && theme::trash_button(
+                                ui,
+                                20.0,
+                                "Remove this engine from the list (its files are kept)",
+                            )
+                            .clicked()
+                        {
+                            self.svc.remove_custom_engine(&e.id);
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
         if engines.is_empty() {
-            ui.colored_label(pal.warn, "No Cocos Creator found. Install one, or add a custom engine folder below.");
+            ui.colored_label(
+                pal.warn,
+                "No Cocos Creator found. Install one, or add a custom engine folder below.",
+            );
         }
         ui.add_space(10.0);
         ui.label(RichText::new("Add a custom engine folder").strong());
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.engine_path).hint_text("Folder with the engine's package.json").desired_width(380.0));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.engine_path)
+                    .hint_text("Folder with the engine's package.json")
+                    .desired_width(380.0),
+            );
             if ui.button("Add").clicked() {
-                let r = self.svc.add_custom_engine(&PathBuf::from(self.engine_path.trim().trim_matches('"')));
+                let r = self
+                    .svc
+                    .add_custom_engine(&PathBuf::from(self.engine_path.trim().trim_matches('"')));
                 if self.report(r).is_some() {
                     self.engine_path.clear();
                 }
@@ -316,25 +553,37 @@ impl DashboardApp {
         ui.add_space(10.0);
         ui.label(RichText::new("Create a custom engine (its own git repository)").strong());
         ui.horizontal(|ui| {
-            let builtins: Vec<_> = engines.iter().filter(|e| e.source == EngineSource::Builtin).cloned().collect();
+            let builtins: Vec<_> = engines
+                .iter()
+                .filter(|e| e.source == EngineSource::Builtin)
+                .cloned()
+                .collect();
             if self.copy_from.is_empty()
                 && let Some(b) = builtins.first()
             {
                 self.copy_from = b.id.clone();
             }
             ui.label("Copy");
-            let label = builtins.iter().find(|e| e.id == self.copy_from).map(|e| e.label()).unwrap_or_default();
-            egui::ComboBox::from_id_salt("copy-from").selected_text(label).show_ui(ui, |ui| {
-                for b in &builtins {
-                    ui.selectable_value(&mut self.copy_from, b.id.clone(), b.label());
-                }
-            });
+            let label = builtins
+                .iter()
+                .find(|e| e.id == self.copy_from)
+                .map(|e| e.label())
+                .unwrap_or_default();
+            egui::ComboBox::from_id_salt("copy-from")
+                .selected_text(label)
+                .show_ui(ui, |ui| {
+                    for b in &builtins {
+                        ui.selectable_value(&mut self.copy_from, b.id.clone(), b.label());
+                    }
+                });
             ui.label("to");
             ui.add(egui::TextEdit::singleline(&mut self.copy_to).desired_width(300.0));
             let busy = self.job.is_some();
             if ui.add_enabled(!busy, egui::Button::new("Create")).clicked() {
                 let target = PathBuf::from(self.copy_to.trim().trim_matches('"'));
-                let r = self.svc.create_custom_engine(&self.copy_from.clone(), &target);
+                let r = self
+                    .svc
+                    .create_custom_engine(&self.copy_from.clone(), &target);
                 if let Some(rx) = self.report(r) {
                     self.job_log.clear();
                     self.job = Some((target, rx));
@@ -345,16 +594,38 @@ impl DashboardApp {
             }
         });
         if !self.job_log.is_empty() {
-            egui::ScrollArea::vertical().max_height(140.0).stick_to_bottom(true).show(ui, |ui| {
-                for l in &self.job_log {
-                    ui.label(RichText::new(l).monospace().small());
-                }
-            });
+            egui::ScrollArea::vertical()
+                .max_height(140.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for l in &self.job_log {
+                        ui.label(RichText::new(l).monospace().small());
+                    }
+                });
+        }
+    }
+
+    fn poll_editor_build(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.editor_build else { return };
+        match rx.try_recv() {
+            Ok(result) => {
+                self.editor_build = None;
+                self.report(self.svc.finish_git_build(result));
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200))
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.editor_build = None;
+                self.error = Some("Editor build stopped".into());
+            }
         }
     }
 
     fn poll_job(&mut self, ctx: &egui::Context) {
-        let Some((target, rx)) = &self.job else { return };
+        let Some((target, rx)) = &self.job else {
+            return;
+        };
         let target = target.clone();
         let mut done = None;
         while let Ok(ev) = rx.try_recv() {
@@ -377,7 +648,9 @@ impl DashboardApp {
     }
 
     fn drive_screenshot(&mut self, ctx: &egui::Context) {
-        let Some((path, frames, requested, slot)) = &mut self.screenshot else { return };
+        let Some((path, frames, requested, slot)) = &mut self.screenshot else {
+            return;
+        };
         ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
         ctx.request_repaint();
         *frames += 1;
@@ -396,7 +669,13 @@ impl DashboardApp {
             if let Some(d) = path.parent() {
                 let _ = std::fs::create_dir_all(d);
             }
-            let _ = image::save_buffer(&*path, &bytes, w as u32, h as u32, image::ExtendedColorType::Rgba8);
+            let _ = image::save_buffer(
+                &*path,
+                &bytes,
+                w as u32,
+                h as u32,
+                image::ExtendedColorType::Rgba8,
+            );
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         if *frames > 1200 {
@@ -406,7 +685,10 @@ impl DashboardApp {
 }
 
 fn ago(t: u64) -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(t);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(t);
     let s = now.saturating_sub(t);
     match s {
         0..=59 => "opened just now".into(),
@@ -420,31 +702,71 @@ impl eframe::App for DashboardApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.drive_screenshot(&ctx);
+        self.poll_editor_build(&ctx);
         self.poll_job(&ctx);
         let pal = theme::palette(ui);
-        egui::Panel::left("nav").exact_size(170.0).frame(egui::Frame::new().fill(pal.fill_emphasis).inner_margin(10.0)).show(ui, |ui| {
-            ui.label(RichText::new("Project Dashboard").size(16.0).strong());
-            ui.add_space(12.0);
-            for (t, label) in [(Tab::Projects, "Projects"), (Tab::Engines, "Engines")] {
-                if ui.add_sized([150.0, 28.0], egui::Button::selectable(self.tab == t, label)).clicked() {
-                    self.tab = t;
+        egui::Panel::left("nav")
+            .exact_size(170.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(pal.fill_emphasis)
+                    .inner_margin(10.0),
+            )
+            .show(ui, |ui| {
+                ui.label(RichText::new("Project Dashboard").size(16.0).strong());
+                ui.add_space(12.0);
+                for (t, label) in [(Tab::Projects, "Projects"), (Tab::Engines, "Engines")] {
+                    if ui
+                        .add_sized(
+                            [150.0, 28.0],
+                            egui::Button::selectable(self.tab == t, label),
+                        )
+                        .clicked()
+                    {
+                        self.tab = t;
+                    }
                 }
-            }
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().color(pal.text_weak));
-                ui.label(RichText::new("No sign-in needed").small().color(pal.text_weak));
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.label(
+                        RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                            .small()
+                            .color(pal.text_weak),
+                    );
+                    ui.label(
+                        RichText::new("No sign-in needed")
+                            .small()
+                            .color(pal.text_weak),
+                    );
+                });
             });
-        });
-        egui::Panel::bottom("status").frame(egui::Frame::new().fill(pal.fill_emphasis).inner_margin(egui::Margin::symmetric(8, 3))).show(ui, |ui| {
-            match &self.error {
-                Some(e) => ui.colored_label(pal.error, e),
-                None => ui.label(RichText::new(self.svc.log.last().cloned().unwrap_or_else(|| "Ready".into())).small().color(pal.text_weak)),
-            };
-        });
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal.fill).inner_margin(12.0)).show(ui, |ui| match self.tab {
-            Tab::Projects => self.projects(ui),
-            Tab::Engines => self.engines(ui),
-        });
+        egui::Panel::bottom("status")
+            .frame(
+                egui::Frame::new()
+                    .fill(pal.fill_emphasis)
+                    .inner_margin(egui::Margin::symmetric(8, 3)),
+            )
+            .show(ui, |ui| {
+                match &self.error {
+                    Some(e) => ui.colored_label(pal.error, e),
+                    None => ui.label(
+                        RichText::new(
+                            self.svc
+                                .log
+                                .last()
+                                .cloned()
+                                .unwrap_or_else(|| "Ready".into()),
+                        )
+                        .small()
+                        .color(pal.text_weak),
+                    ),
+                };
+            });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(pal.fill).inner_margin(12.0))
+            .show(ui, |ui| match self.tab {
+                Tab::Projects => self.projects(ui),
+                Tab::Engines => self.engines(ui),
+            });
         self.new_project_window(&ctx);
     }
 }

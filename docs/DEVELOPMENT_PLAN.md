@@ -69,6 +69,8 @@ D0 trước. D1 bám D0, không làm một ô path thứ hai.
 
 ### Phase D0 — Chỉ cần Dashboard, rồi lấy editor
 
+Đã code 2026-12-03 (`model.rs`, `ports.rs` `EditorInstaller`, `service.rs`, `infra.rs` `GitHubEditorInstaller`, tab Engines). Chưa chạy curl/git trên UI thật.
+
 | # | Việc | Chỗ đụng | Xong khi |
 |---|---|---|---|
 | D0.1 | Model + store | `model.rs`, chỗ đọc/ghi `dashboard.json` trong `infra.rs` | JSON cũ chỉ có `editor_path` vẫn mở. Thêm `editors` / `active_editor` không phá field cũ. Test fake store. |

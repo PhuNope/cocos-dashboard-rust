@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
-use super::model::{DashboardState, EngineEntry, ProjectTemplate};
+use super::model::{DashboardState, EditorRelease, EngineEntry, ProjectTemplate};
 use cocos_shared::engines::EngineEvent;
 
 pub trait DashboardStore {
@@ -36,4 +36,22 @@ pub trait EditorLauncher {
     fn launch(&self, editor: &Path, project: &Path, engine: &Path) -> Result<(), String>;
     /// Show a folder in the system file manager.
     fn reveal(&self, folder: &Path) -> Result<(), String>;
+}
+
+/// Fetches an editor without the Dashboard owning HTTP or git itself.
+pub trait EditorInstaller {
+    fn editors_root(&self) -> std::path::PathBuf;
+    fn list_releases(&self) -> Result<Vec<EditorRelease>, String>;
+    /// Download one asset into `dest_dir`. Returns the file path.
+    fn download_release(
+        &self,
+        tag: &str,
+        asset_name: &str,
+        dest_dir: &Path,
+    ) -> Result<std::path::PathBuf, String>;
+    /// Clone or fast-forward the editor repository into `dest`.
+    fn sync_git(&self, dest: &Path) -> Result<(), String>;
+    fn cargo_available(&self) -> bool;
+    /// `cargo build --release` in `checkout`, on a background thread.
+    fn start_build(&self, checkout: &Path) -> Result<Receiver<Result<(), String>>, String>;
 }
