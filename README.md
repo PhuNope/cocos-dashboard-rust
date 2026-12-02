@@ -1,0 +1,30 @@
+# Project Dashboard
+
+The launcher for the Cocos-style editor, like Cocos Dashboard but without sign-in:
+
+- **Projects**: list, search, create from templates (`data/templates.json`), add existing
+  folders, choose the **engine version per project**, open (button or double-click), show in
+  folder, remove from the list.
+- **Engines**: installed Cocos Creator versions (built-in engines, found automatically), custom
+  engine folders (add, or create one by copying a version), the default engine for new projects,
+  and the **editor program** to start.
+
+The editor only opens projects through the Dashboard:
+`cocos_editor_rs --project <folder> --engine <folder> --from-dashboard` (the contract in
+`cocos-shared/src/contract.rs` in the editor repository).
+
+Build needs the editor repository cloned beside this one as `app` (the shared crate is
+`../app/cocos-shared`); see `docs/REPOS.md`. The list is saved in `%APPDATA%/cocos-editor-rs/dashboard.json`.
+
+```sh
+cargo run                                 # the Dashboard
+cargo run -- --screenshot shots/dash.png  # draw, save a picture, exit
+cargo test                                # DashboardService use cases with fake adapters
+node tools/make-templates.js <editor repo>   # rebuild data/templates.json from the editor's sample project
+```
+
+Finding the editor: the path typed in Engines → Editor program, else `cocos_editor_rs` beside the
+Dashboard, else a sibling checkout `../app/target/{release,debug}/`.
+
+Code: `model` (data) ← `service` (use cases through `ports`) ← `infra` (JSON file, engine
+discovery via cocos-shared, templates, starting the editor) and `ui` (egui). See `AGENTS.md`.

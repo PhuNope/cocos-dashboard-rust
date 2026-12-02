@@ -1,0 +1,24 @@
+[package]
+name = "cocos-dashboard"
+version = "0.1.0"
+edition = "2024"
+description = "Project Dashboard for the Cocos-style editor: projects, engine per project, custom engines, opens the editor."
+
+[[bin]]
+name = "dashboard"
+path = "src/main.rs"
+
+[dependencies]
+# Lives in the editor repository; clone it beside this one as `app` (see docs/REPOS.md).
+cocos-shared = { path = "../app/cocos-shared" }
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow"] }
+egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
