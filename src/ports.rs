@@ -51,6 +51,8 @@ pub trait EditorInstaller {
     ) -> Result<std::path::PathBuf, String>;
     /// Clone or fast-forward the editor repository into `dest`.
     fn sync_git(&self, dest: &Path) -> Result<(), String>;
+    /// Clone or fast-forward the engine repository into `dest`.
+    fn sync_engine_git(&self, dest: &Path) -> Result<(), String>;
     fn cargo_available(&self) -> bool;
     /// `cargo build --release` in `checkout`, on a background thread.
     fn start_build(&self, checkout: &Path) -> Result<Receiver<Result<(), String>>, String>;
