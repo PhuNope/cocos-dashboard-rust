@@ -15,11 +15,15 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 
 ## Phiên này đã làm
 
+- D6.1: update_model/service/infra tách riêng EditorInstaller, async curl GitHub releases/latest của dashboard (5s connect/15s total, 1 MiB cap), numeric stable vX.Y.Z, draft/prerelease/invalid tag bỏ qua. Popup changelog, Update mở URL official dựng từ tag đã validate, Later/close dismiss phiên, manual Check for updates. 404 không release, network lỗi non-blocking, screenshot skip. 5 tests fake/parse/version thêm, chưa chạy.
+
 - Đối chiếu HEAD cũ thiếu nút UI: đã thêm Get / update engine (git main), worker `start_engine_git` trên `EditorInstaller`, `install_engine_from_git` + `finish_engine_from_git` ở service. Spinner, lỗi, chống chạy trùng; chỉ lưu catalog sau thành công, cập nhật metadata khi pull, giữ default đã chọn. Kiểm tra origin/main trước pull. Hai unit test registry chưa chạy.
 - D1.3: tách args spawn và test chuỗi `--project`, `--engine`, `--from-dashboard`. Test `launch_args_match_editor_contract` pass.
 - Sửa vài chỗ Dashboard không typecheck được (chưa từng compile trên Linux vì `winit` thiếu cfg): `git_ok` nhận `&mut Command`; `self.report(self.svc...)` tách biến; nhánh `match` editor cùng kiểu `()`.
 
 ## Chưa kiểm chứng
+
+- D6.1 chưa Cargo build/test/UI; sandbox thiếu Cargo/Rustc và GitHub DNS trực tiếp. GitHub connector xác nhận dashboard releases rỗng tại thời điểm làm. Update hiện browser handoff để tải/thay thủ công, chưa download/replace/restart tự động; chưa có OS/arch + checksum/signature release contract. D6.2 cần verified helper/rollback. Không claim auto-install. Tag ổn định vX.Y.Z (hoặc X.Y.Z), CARGO_PKG_VERSION phải khớp release version khi đóng gói.
 
 - UI thật: curl / git / cargo, double-click, trash, nút Get / update engine (git main). Cần thử clone lần đầu, pull, lỗi git, restart, và update metadata. Sandbox phiên này không có Cargo/network trực tiếp; chưa chạy build/test hoặc screenshot.
 - `cargo test` đầy đủ của editor (crate đó link `eframe`). Test trong Dashboard đã chạy được trên sandbox này sau khi bật tạm feature `x11` của `winit` (không commit thay đổi đó).
@@ -41,6 +45,8 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 - Test D1.3 không được `Command::spawn`. Sửa args thì sửa `editor_launch_args`, không copy chuỗi trong `launch`.
 
 ## Log
+
+- 2026-12-03 — D6.1 startup update check + consent popup, browser handoff, 5 unit tests chưa chạy; không tag.
 
 - 2026-12-03 — Nối UI tải/cập nhật engine Git còn thiếu, worker không khóa UI, kiểm tra checkout, 2 unit test chưa chạy; cập nhật plan/README. Không tag.
 

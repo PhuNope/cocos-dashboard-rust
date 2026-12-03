@@ -28,3 +28,5 @@ cargo run -- --screenshot shots/dash.png
 - A container that should react to double-clicks but keep its buttons clickable: use
   `ui.scope_builder(UiBuilder::new().sense(Sense::click()), ...)` (it senses before its children).
 - `.cargo/config.toml` (Windows GNU toolchain) has an absolute dlltool path of the original machine.
+
+- Dashboard self-update is separate from EditorInstaller: use update_model/service/infra, compare stable numeric version to CARGO_PKG_VERSION, only open official release page on consent. No in-place executable replacement until verified OS/arch artifact, digest/signature and rollback contract exists. Skip network in screenshot mode; unit tests use fakes.

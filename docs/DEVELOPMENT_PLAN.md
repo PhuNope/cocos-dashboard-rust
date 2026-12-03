@@ -124,6 +124,13 @@ Không nhầm với D0 (git của **editor**).
 - Hiện branch hiện tại của folder project nếu là git repo. Đọc `git rev-parse --abbrev-ref HEAD` qua port. Không commit, không push, không authenticate.
 - Fail im thành "không phải git" chứ không chặn Open.
 
+### Phase D6 — Dashboard self-update
+
+| # | Việc | Xong khi |
+|---|---|---|
+| D6.1 | Startup release check + consent | Đã thêm code 2026-12-03: async GitHub latest stable của chính dashboard, so version số với CARGO_PKG_VERSION, bỏ draft/prerelease/invalid tag, popup changelog Update/Later, recheck, offline/404 không chặn. Update mở release chính thức để user tải/thay thủ công; không tự ghi đè. Screenshot skip network. 5 unit tests chưa chạy. |
+| D6.2 | Automatic verified self-update | Sau khi chủ repo chốt release contract: OS/arch manifest, SHA-256/signature, download staging, helper process chờ Dashboard thoát, atomic replace/backup/rollback, restart + health check; explicit consent, preserve dashboard.json/projects, không tự publish. |
+
 ## Ngoài phạm vi
 
 - Đăng nhập, license, cloud project.

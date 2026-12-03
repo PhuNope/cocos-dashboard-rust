@@ -14,6 +14,9 @@ mod model;
 mod ports;
 mod service;
 mod ui;
+mod update_infra;
+mod update_model;
+mod update_service;
 
 use std::path::PathBuf;
 

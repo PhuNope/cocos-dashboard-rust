@@ -57,3 +57,8 @@ pub trait EditorInstaller {
     /// `cargo build --release` in `checkout`, on a background thread.
     fn start_build(&self, checkout: &Path) -> Result<Receiver<Result<(), String>>, String>;
 }
+
+/// Dashboard's own release source; independent of the editor installer.
+pub trait DashboardUpdateSource {
+    fn start_latest_stable(&self) -> Result<Receiver<Result<Option<super::update_model::DashboardRelease>, String>>, String>;
+}

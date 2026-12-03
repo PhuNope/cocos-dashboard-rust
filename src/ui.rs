@@ -32,6 +32,7 @@ struct NewProject {
 
 pub struct DashboardApp {
     svc: DashboardService,
+    updates: super::update_service::DashboardUpdates,
     tab: Tab,
     search: String,
     new_project: Option<NewProject>,
@@ -84,8 +85,11 @@ impl DashboardApp {
             .and_then(|p| p.ancestors().nth(4).map(|a| a.join("engine")))
             .map(|p| p.display().to_string())
             .unwrap_or_default();
+        let mut updates = super::update_service::DashboardUpdates::default();
+        if screenshot.is_none() { updates.check(&super::update_infra::GitHubDashboardUpdates); }
         Self {
             svc,
+            updates,
             tab: Tab::Projects,
             search: String::new(),
             new_project: None,
@@ -105,6 +109,35 @@ impl DashboardApp {
             error: None,
             screenshot: screenshot.map(|p| (p, 0, false, Arc::new(Mutex::new(None)))),
         }
+    }
+
+    fn dashboard_update_window(&mut self, ctx: &egui::Context) {
+        use super::update_service::UpdateState;
+        let UpdateState::Available(release) = &self.updates.state else { return };
+        let tag = release.tag_name.clone();
+        let notes: String = release.body.as_deref().unwrap_or("No release notes provided.").chars().take(8000).collect();
+        let mut open = true;
+        let mut accept = false;
+        let mut later = false;
+        egui::Window::new("Dashboard update available")
+            .id(egui::Id::new("dashboard-update"))
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .open(&mut open).collapsible(false).default_width(440.0)
+            .show(ctx, |ui| {
+                ui.label(RichText::new(format!("v{} → {}", super::update_model::CURRENT_VERSION, tag)).strong());
+                ui.label("A new stable Dashboard release is available. Update now?");
+                egui::ScrollArea::vertical().max_height(230.0).show(ui, |ui| {
+                    ui.label(notes);
+                });
+                ui.label("Update opens the official release page to download and replace Dashboard manually. Your projects and settings are kept.");
+                ui.horizontal(|ui| {
+                    accept = ui.button(RichText::new("Update — open release").strong()).clicked();
+                    later = ui.button("Later").clicked();
+                });
+            });
+        if accept {
+            if let Some(url) = self.updates.accept() { ctx.open_url(egui::OpenUrl::new_tab(url)); }
+        } else if later || !open { self.updates.dismiss(); }
     }
 
     fn report<T>(&mut self, r: Result<T, String>) -> Option<T> {
@@ -759,6 +792,7 @@ impl eframe::App for DashboardApp {
         self.poll_editor_build(&ctx);
         self.poll_engine_git(&ctx);
         self.poll_job(&ctx);
+        if self.updates.poll() { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
         let pal = theme::palette(ui);
         egui::Panel::left("nav")
             .exact_size(170.0)
@@ -782,6 +816,17 @@ impl eframe::App for DashboardApp {
                     }
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    if self.screenshot.is_none() {
+                        use super::update_service::UpdateState;
+                        match &self.updates.state {
+                            UpdateState::Checking => { ui.add(egui::Spinner::new()); ui.label("Checking updates…"); }
+                            UpdateState::Failed(e) => { ui.label(RichText::new("Update check unavailable").small()).on_hover_text(e); }
+                            _ => {}
+                        }
+                        if ui.add_enabled(!matches!(self.updates.state, UpdateState::Checking), egui::Button::new("Check for updates")).clicked() {
+                            self.updates.check(&super::update_infra::GitHubDashboardUpdates);
+                        }
+                    }
                     ui.label(
                         RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                             .small()
@@ -823,5 +868,6 @@ impl eframe::App for DashboardApp {
                 Tab::Engines => self.engines(ui),
             });
         self.new_project_window(&ctx);
+        self.dashboard_update_window(&ctx);
     }
 }
