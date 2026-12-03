@@ -34,3 +34,7 @@ discovery via cocos-shared, templates, starting the editor) and `ui` (egui). See
 ### Dashboard updates
 
 On normal startup, Dashboard checks its own latest stable GitHub Release in a background worker (curl required). A newer numeric stable tag opens a prompt with release notes. Update opens the official release page for manual download/replacement; Later dismisses for this run. Check for updates is available in the sidebar. No release or offline errors do not block project work. Automatic verified binary replacement is planned separately (D6.2). Screenshot mode skips the check.
+
+### Verification
+
+See [CI and toolchain](docs/CI_AND_TOOLCHAIN.md) for the pinned sibling checkout and non-release Windows MSVC/Linux X11 verification workflow. CI status must be checked before claiming build support.

@@ -146,3 +146,5 @@ Không nhầm với D0 (git của **editor**).
 2. UI không chứa rule nghiệp vụ.
 3. `docs/HANDOFF.md` cập nhật.
 4. Push `main`. Không tag.
+
+- G0: Dashboard verification workflow pinned Editor sibling revision and Rust 1.100.1; Windows MSVC and Linux explicit X11 locked tests/debug build. Pending actual results; no release. See CI_AND_TOOLCHAIN.md.

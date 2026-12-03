@@ -27,6 +27,6 @@ cargo run -- --screenshot shots/dash.png
   ⋯ ✕ render as boxes.
 - A container that should react to double-clicks but keep its buttons clickable: use
   `ui.scope_builder(UiBuilder::new().sense(Sense::click()), ...)` (it senses before its children).
-- `.cargo/config.toml` (Windows GNU toolchain) has an absolute dlltool path of the original machine.
+- Keep `.cargo/config.toml` portable; GNU dlltool override belongs in machine-local config. See `docs/CI_AND_TOOLCHAIN.md`; CI pins the shared Editor revision, Rust 1.100.1, and uses locked tests/build. Check actual jobs before claiming acceptance.
 
 - Dashboard self-update is separate from EditorInstaller: use update_model/service/infra, compare stable numeric version to CARGO_PKG_VERSION, only open official release page on consent. No in-place executable replacement until verified OS/arch artifact, digest/signature and rollback contract exists. Skip network in screenshot mode; unit tests use fakes.

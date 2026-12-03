@@ -15,6 +15,8 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 
 ## Phiên này đã làm
 
+- G0: CI Windows MSVC/Linux X11 probe, exact Rust 1.100.1, pinned sibling Editor checkout bc15677, locked tests/debug build. Move hardcoded GNU dlltool to local config. No lockfile modification or release. Dashboard CI results pending at creation.
+
 - D6.1: update_model/service/infra tách riêng EditorInstaller, async curl GitHub releases/latest của dashboard (5s connect/15s total, 1 MiB cap), numeric stable vX.Y.Z, draft/prerelease/invalid tag bỏ qua. Popup changelog, Update mở URL official dựng từ tag đã validate, Later/close dismiss phiên, manual Check for updates. 404 không release, network lỗi non-blocking, screenshot skip. 5 tests fake/parse/version thêm, chưa chạy.
 
 - Đối chiếu HEAD cũ thiếu nút UI: đã thêm Get / update engine (git main), worker `start_engine_git` trên `EditorInstaller`, `install_engine_from_git` + `finish_engine_from_git` ở service. Spinner, lỗi, chống chạy trùng; chỉ lưu catalog sau thành công, cập nhật metadata khi pull, giữ default đã chọn. Kiểm tra origin/main trước pull. Hai unit test registry chưa chạy.
@@ -29,6 +31,8 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 - `cargo test` đầy đủ của editor (crate đó link `eframe`). Test trong Dashboard đã chạy được trên sandbox này sau khi bật tạm feature `x11` của `winit` (không commit thay đổi đó).
 
 ## Việc kế
+
+- Inspect Verify dashboard (G0) jobs; fix actual lock/compile failures before acceptance. D6.1 tests and D0/D4 UI still need verification, D6.2 remains planned.
 
 1. Chưa làm tag project (D2) trước khi D0 được chạy trên UI thật.
 2. Nghiệm thu D4.4 (engine git chủ động, không thuộc D0). Không tự npm install/build engine.
@@ -45,6 +49,8 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 - Test D1.3 không được `Command::spawn`. Sửa args thì sửa `editor_launch_args`, không copy chuỗi trong `launch`.
 
 ## Log
+
+- 2026-12-03 — G0 Dashboard CI baseline and portable config, pending actual run, no tag.
 
 - 2026-12-03 — D6.1 startup update check + consent popup, browser handoff, 5 unit tests chưa chạy; không tag.
 
