@@ -61,7 +61,7 @@ Port mới (tên có thể khớp style `ports.rs` hiện có):
 - Store: `dashboard.json` trong `config_dir()`.
 - Tìm editor dev: path đã lưu, binary cạnh Dashboard, hoặc `../app/target/{release,debug}/`.
 
-Chưa có màn chọn nguồn editor, chưa tải release, chưa clone git.
+D0 đã có màn chọn nguồn editor và adapter tải release/clone git; chưa nghiệm thu UI thật.
 
 ## Thứ tự làm
 
@@ -108,13 +108,14 @@ Không làm cột Platform build target cho đến khi editor có khái niệm p
 
 ### Phase D4 — Engine health
 
-Engine vẫn là folder (Cocos Creator đã cài hoặc custom). Phase này không tải engine từ git.
+Engine vẫn là folder (Cocos Creator đã cài hoặc custom). Từ 2026-12-03, tab Engines có thao tác chủ động tải/cập nhật custom engine từ Git, độc lập với D0 (không tự tải khi cài editor).
 
 | # | Việc | Xong khi |
 |---|---|---|
 | D4.1 | Catalog báo engine hỏng | Folder custom bị xoá: vẫn hiện trong list với trạng thái missing, không crash. |
 | D4.2 | Đổi engine của project | Đổi trong list, lưu store, lần Open sau truyền path mới. Không sửa file project nếu editor chưa có field tương ứng; nếu cần ghi `settings/project.json` thì thêm port, không viết file trong UI. |
 | D4.3 | Tạo custom engine | Giữ luồng copy từ Creator đã cài + sync `engine-features` qua `cocos-shared`. Không copy `node_modules`. |
+| D4.4 | Get/update engine từ Git | Đã thêm UI + worker clone/pull `cc-engine-custom` main, kiểm tra origin/branch, lưu catalog sau thành công, refresh metadata không trùng. 2 unit test chưa chạy; cần nghiệm thu UI. Không tự npm install/build. |
 
 ### Phase D5 — Chỉ đọc Git của project (tuỳ chọn, sau D2)
 

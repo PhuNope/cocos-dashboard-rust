@@ -15,19 +15,19 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 
 ## Phiên này đã làm
 
-- Engine từ git: `sync_engine_git` trên `EditorInstaller`, use case `install_engine_from_git` (clone/pull vào `editors/engine-main`, inspect + thêm custom engine, set default nếu cần). Nút trong tab Engines.
+- Đối chiếu HEAD cũ thiếu nút UI: đã thêm Get / update engine (git main), worker `start_engine_git` trên `EditorInstaller`, `install_engine_from_git` + `finish_engine_from_git` ở service. Spinner, lỗi, chống chạy trùng; chỉ lưu catalog sau thành công, cập nhật metadata khi pull, giữ default đã chọn. Kiểm tra origin/main trước pull. Hai unit test registry chưa chạy.
 - D1.3: tách args spawn và test chuỗi `--project`, `--engine`, `--from-dashboard`. Test `launch_args_match_editor_contract` pass.
 - Sửa vài chỗ Dashboard không typecheck được (chưa từng compile trên Linux vì `winit` thiếu cfg): `git_ok` nhận `&mut Command`; `self.report(self.svc...)` tách biến; nhánh `match` editor cùng kiểu `()`.
 
 ## Chưa kiểm chứng
 
-- UI thật: curl / git / cargo, double-click, trash, nút Get engine (git main).
+- UI thật: curl / git / cargo, double-click, trash, nút Get / update engine (git main). Cần thử clone lần đầu, pull, lỗi git, restart, và update metadata. Sandbox phiên này không có Cargo/network trực tiếp; chưa chạy build/test hoặc screenshot.
 - `cargo test` đầy đủ của editor (crate đó link `eframe`). Test trong Dashboard đã chạy được trên sandbox này sau khi bật tạm feature `x11` của `winit` (không commit thay đổi đó).
 
 ## Việc kế
 
 1. Chưa làm tag project (D2) trước khi D0 được chạy trên UI thật.
-2. Engine git đã thêm theo yêu cầu chủ repo (không còn 'không clone engine').
+2. Nghiệm thu D4.4 (engine git chủ động, không thuộc D0). Không tự npm install/build engine.
 3. Không tự tag editor.
 
 ## Bẫy
@@ -41,6 +41,8 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 - Test D1.3 không được `Command::spawn`. Sửa args thì sửa `editor_launch_args`, không copy chuỗi trong `launch`.
 
 ## Log
+
+- 2026-12-03 — Nối UI tải/cập nhật engine Git còn thiếu, worker không khóa UI, kiểm tra checkout, 2 unit test chưa chạy; cập nhật plan/README. Không tag.
 
 - 2026-12-03 — Engine từ git: nút Get engine (git main) clone/pull cc-engine-custom.
 - 2026-12-03 — D1.3: test args launch khớp `EditorArgs`, không spawn.

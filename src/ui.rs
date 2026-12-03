@@ -45,6 +45,7 @@ pub struct DashboardApp {
     releases_note: String,
     releases_loaded: bool,
     editor_build: Option<Receiver<Result<(), String>>>,
+    engine_git: Option<Receiver<Result<(), String>>>,
     job: Option<(PathBuf, Receiver<EngineEvent>)>,
     job_log: Vec<String>,
     error: Option<String>,
@@ -98,6 +99,7 @@ impl DashboardApp {
             releases_note: String::new(),
             releases_loaded: false,
             editor_build: None,
+            engine_git: None,
             job: None,
             job_log: Vec::new(),
             error: None,
@@ -544,6 +546,24 @@ impl DashboardApp {
             );
         }
         ui.add_space(10.0);
+        ui.label(RichText::new("Custom engine from Git").strong());
+        ui.horizontal(|ui| {
+            let busy = self.engine_git.is_some();
+            if ui.add_enabled(!busy && self.job.is_none(), egui::Button::new("Get / update engine (git main)"))
+                .on_hover_text("Clone or fast-forward PhuNope/cc-engine-custom; does not compile the engine")
+                .clicked()
+            {
+                let result = self.svc.install_engine_from_git();
+                if let Some(rx) = self.report(result) {
+                    self.engine_git = Some(rx);
+                }
+            }
+            if busy {
+                ui.add(egui::Spinner::new());
+                ui.label("Downloading / updating engine...");
+            }
+        });
+        ui.add_space(10.0);
         ui.label(RichText::new("Add a custom engine folder").strong());
         ui.horizontal(|ui| {
             ui.add(
@@ -589,7 +609,7 @@ impl DashboardApp {
             ui.label("to");
             ui.add(egui::TextEdit::singleline(&mut self.copy_to).desired_width(300.0));
             let busy = self.job.is_some();
-            if ui.add_enabled(!busy, egui::Button::new("Create")).clicked() {
+            if ui.add_enabled(!busy && self.engine_git.is_none(), egui::Button::new("Create")).clicked() {
                 let target = PathBuf::from(self.copy_to.trim().trim_matches('"'));
                 let r = self
                     .svc
@@ -612,6 +632,24 @@ impl DashboardApp {
                         ui.label(RichText::new(l).monospace().small());
                     }
                 });
+        }
+    }
+
+    fn poll_engine_git(&mut self, ctx: &egui::Context) {
+        let Some(rx) = self.engine_git.as_ref() else { return };
+        match rx.try_recv() {
+            Ok(result) => {
+                self.engine_git = None;
+                let installed = self.svc.finish_engine_from_git(result);
+                self.report(installed);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.engine_git = None;
+                self.error = Some("Engine download stopped".into());
+            }
         }
     }
 
@@ -719,6 +757,7 @@ impl eframe::App for DashboardApp {
         let ctx = ui.ctx().clone();
         self.drive_screenshot(&ctx);
         self.poll_editor_build(&ctx);
+        self.poll_engine_git(&ctx);
         self.poll_job(&ctx);
         let pal = theme::palette(ui);
         egui::Panel::left("nav")

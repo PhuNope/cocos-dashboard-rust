@@ -7,7 +7,9 @@ The launcher for the Cocos-style editor, like Cocos Dashboard but without sign-i
   folder, remove from the list.
 - **Engines**: installed Cocos Creator versions (built-in engines, found automatically), custom
   engine folders (add, or create one by copying a version), the default engine for new projects,
-  and the **editor program** to start.
+  and the **editor program** to start. **Get / update engine (git main)** clones or fast-forwards
+  `PhuNope/cc-engine-custom` in a background worker into `config_dir()/editors/engine-main`,
+  then registers it. Requires Git on PATH; does not install npm dependencies or compile the engine.
 
 The editor only opens projects through the Dashboard:
 `cocos_editor_rs --project <folder> --engine <folder> --from-dashboard` (the contract in

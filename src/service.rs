@@ -99,21 +99,25 @@ impl DashboardService {
         Ok(e)
     }
 
-    /// Clone or update the engine repository (cc-engine-custom) into the managed engines folder
-    /// and register it as a custom engine. Sets it as default when none is chosen yet.
-    pub fn install_engine_from_git(&mut self) -> Result<EngineEntry, String> {
-        let dest = self.installer.editors_root().join("engine-main");
-        self.installer.sync_engine_git(&dest)?;
-        let e = self.catalog.inspect_custom(&dest)?;
-        if !self.state.custom_engines.iter().any(|x| x.id == e.id) {
-            self.state.custom_engines.push(e.clone());
-        }
-        if self.state.default_engine.is_none() {
-            self.state.default_engine = Some(e.id.clone());
-        }
-        self.save();
-        self.log.push(format!("Engine from git: {}", e.label()));
-        Ok(e)
+    fn managed_engine_dir(&self) -> PathBuf {
+        self.installer.editors_root().join("engine-main")
+    }
+
+    /// Start cloning or updating the managed engine without blocking the UI.
+    pub fn install_engine_from_git(&self) -> Result<Receiver<Result<(), String>>, String> {
+        self.installer.start_engine_git(&self.managed_engine_dir())
+    }
+
+    /// Register the engine only after the worker succeeds; refresh existing metadata on update.
+    pub fn finish_engine_from_git(&mut self, result: Result<(), String>) -> Result<EngineEntry, String> {
+        result?;
+        let entry = self.catalog.inspect_custom(&self.managed_engine_dir())?;
+        let mut next = self.state.clone();
+        register_git_engine(&mut next, &entry);
+        self.store.save(&next)?;
+        self.state = next;
+        self.log.push(format!("Engine from git: {}", entry.label()));
+        Ok(entry)
     }
 
     pub fn remove_custom_engine(&mut self, id: &str) {
@@ -455,4 +459,49 @@ fn find_editor_exe(folder: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn register_git_engine(state: &mut DashboardState, entry: &EngineEntry) {
+    if let Some(existing) = state.custom_engines.iter_mut().find(|e| e.id == entry.id) {
+        *existing = entry.clone();
+    } else {
+        state.custom_engines.push(entry.clone());
+    }
+    if state.default_engine.is_none() {
+        state.default_engine = Some(entry.id.clone());
+    }
+}
+
+#[cfg(test)]
+mod git_engine_tests {
+    use super::*;
+    use crate::model::EngineSource;
+
+    fn engine(version: &str) -> EngineEntry {
+        EngineEntry {
+            id: "custom:managed".into(),
+            name: "custom".into(),
+            version: version.into(),
+            path: PathBuf::from("engine-main"),
+            source: EngineSource::Custom,
+        }
+    }
+
+    #[test]
+    fn first_install_selects_default() {
+        let mut state = DashboardState::default();
+        register_git_engine(&mut state, &engine("3.8.8"));
+        assert_eq!(state.default_engine.as_deref(), Some("custom:managed"));
+        assert_eq!(state.custom_engines.len(), 1);
+    }
+
+    #[test]
+    fn update_refreshes_metadata_without_duplicate_or_default_change() {
+        let mut state = DashboardState { default_engine: Some("builtin:other".into()), ..Default::default() };
+        register_git_engine(&mut state, &engine("3.8.8"));
+        register_git_engine(&mut state, &engine("3.8.9"));
+        assert_eq!(state.custom_engines.len(), 1);
+        assert_eq!(state.custom_engines[0].version, "3.8.9");
+        assert_eq!(state.default_engine.as_deref(), Some("builtin:other"));
+    }
 }

@@ -259,33 +259,13 @@ impl EditorInstaller for GitHubEditorInstaller {
         )
     }
 
-    fn sync_engine_git(&self, dest: &Path) -> Result<(), String> {
-        if dest.join(".git").is_dir() {
-            return git_ok(Command::new("git").arg("-C").arg(dest).args([
-                "pull",
-                "--ff-only",
-                "origin",
-                "main",
-            ]));
-        }
-        if dest.exists()
-            && fs::read_dir(dest)
-                .map(|mut r| r.next().is_some())
-                .unwrap_or(false)
-        {
-            return Err(format!(
-                "{} exists and is not an engine checkout",
-                dest.display()
-            ));
-        }
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        git_ok(
-            Command::new("git")
-                .args(["clone", "--depth", "1", "--branch", "main", ENGINE_GIT])
-                .arg(dest),
-        )
+    fn start_engine_git(&self, dest: &Path) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        let dest = dest.to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(sync_engine_checkout(&dest));
+        });
+        Ok(rx)
     }
 
     fn cargo_available(&self) -> bool {
@@ -351,6 +331,37 @@ fn curl_text(url: &str) -> Result<String, String> {
         ));
     }
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
+}
+
+fn sync_engine_checkout(dest: &Path) -> Result<(), String> {
+    if dest.join(".git").is_dir() {
+        let remote = Command::new("git").arg("-C").arg(dest)
+            .args(["remote", "get-url", "origin"]).output()
+            .map_err(|e| format!("git: {e}"))?;
+        if !remote.status.success() || String::from_utf8_lossy(&remote.stdout).trim() != ENGINE_GIT {
+            return Err(format!("{} is not the managed engine checkout", dest.display()));
+        }
+        let branch = Command::new("git").arg("-C").arg(dest)
+            .args(["branch", "--show-current"]).output()
+            .map_err(|e| format!("git: {e}"))?;
+        if !branch.status.success() || String::from_utf8_lossy(&branch.stdout).trim() != "main" {
+            return Err("Switch the managed engine checkout to main before updating".into());
+        }
+        return git_ok(Command::new("git").arg("-C").arg(dest)
+            .args(["pull", "--ff-only", "origin", "main"]));
+    }
+    if dest.exists() {
+        let mut entries = fs::read_dir(dest).map_err(|e| e.to_string())?;
+        if entries.next().is_some() {
+            return Err(format!("{} exists and is not an engine checkout", dest.display()));
+        }
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    git_ok(Command::new("git")
+        .args(["clone", "--depth", "1", "--branch", "main", ENGINE_GIT])
+        .arg(dest))
 }
 
 fn git_ok(cmd: &mut Command) -> Result<(), String> {
