@@ -374,22 +374,28 @@ impl DashboardApp {
                     .color(pal.text_weak),
                 );
             }
-            Some(ed) => ui.label(
-                RichText::new(format!(
-                    "{} is missing ({})",
-                    ed.source_label(),
-                    ed.path.display()
-                ))
-                .small()
-                .color(pal.error),
-            ),
+            Some(ed) => {
+                ui.label(
+                    RichText::new(format!(
+                        "{} is missing ({})",
+                        ed.source_label(),
+                        ed.path.display()
+                    ))
+                    .small()
+                    .color(pal.error),
+                );
+            }
             None => match self.svc.editor_program() {
-                Some(p) => ui.label(
-                    RichText::new(format!("Found {}", p.display()))
-                        .small()
-                        .color(pal.text_weak),
-                ),
-                None => ui.label(RichText::new("No editor yet").small().color(pal.error)),
+                Some(p) => {
+                    ui.label(
+                        RichText::new(format!("Found {}", p.display()))
+                            .small()
+                            .color(pal.text_weak),
+                    );
+                }
+                None => {
+                    ui.label(RichText::new("No editor yet").small().color(pal.error));
+                }
             },
         }
         if self.svc.managed_editors().len() > 1 {
@@ -416,7 +422,8 @@ impl DashboardApp {
                     });
             });
             if self.svc.active_managed().map(|e| e.id.as_str()) != Some(pick.as_str()) {
-                self.report(self.svc.select_editor(&pick));
+                let chosen = self.svc.select_editor(&pick);
+                self.report(chosen);
             }
         }
         ui.add_space(6.0);
@@ -435,7 +442,8 @@ impl DashboardApp {
                 });
             if ui.button("Download").clicked() {
                 let tag = self.release_pick.clone();
-                self.report(self.svc.install_release(&tag));
+                let installed = self.svc.install_release(&tag);
+                self.report(installed);
             }
             if ui.button("Refresh").clicked() {
                 self.load_releases();
@@ -453,7 +461,8 @@ impl DashboardApp {
         ui.horizontal(|ui| {
             let busy = self.editor_build.is_some();
             if ui.add_enabled(!busy, egui::Button::new("Get latest")).clicked() {
-                self.report(self.svc.install_git_latest());
+                let latest = self.svc.install_git_latest();
+                self.report(latest);
             }
             if ui.add_enabled(!busy, egui::Button::new("Build")).on_hover_text("cargo build --release in the git checkout. Does nothing until Get latest has cloned the repo.").clicked() {
                 match self.svc.start_git_build() {
@@ -475,7 +484,8 @@ impl DashboardApp {
             );
             if ui.button("Use folder").clicked() {
                 let p = PathBuf::from(self.editor_folder.trim().trim_matches('"'));
-                if self.report(self.svc.use_custom_folder(&p)).is_some() {
+                let used = self.svc.use_custom_folder(&p);
+                if self.report(used).is_some() {
                     self.editor_folder.clear();
                 }
             }
@@ -606,11 +616,17 @@ impl DashboardApp {
     }
 
     fn poll_editor_build(&mut self, ctx: &egui::Context) {
-        let Some(rx) = &self.editor_build else { return };
-        match rx.try_recv() {
+        let status = {
+            let Some(rx) = self.editor_build.as_ref() else {
+                return;
+            };
+            rx.try_recv()
+        };
+        match status {
             Ok(result) => {
                 self.editor_build = None;
-                self.report(self.svc.finish_git_build(result));
+                let built = self.svc.finish_git_build(result);
+                self.report(built);
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200))

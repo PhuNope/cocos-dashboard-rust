@@ -121,6 +121,17 @@ impl ProjectScaffolder for DataScaffolder {
     }
 }
 
+/// Arguments Open passes to the editor. Kept beside the spawn so a test can match
+/// `cocos_shared::contract::EditorArgs` without starting a process.
+pub fn editor_launch_args(project: &Path, engine: &Path) -> Vec<std::ffi::OsString> {
+    EditorArgs {
+        project: Some(project.to_path_buf()),
+        engine: Some(engine.to_path_buf()),
+        from_dashboard: true,
+    }
+    .to_args()
+}
+
 /// Starts the editor program with the launch contract (cocos_shared::contract).
 pub struct ProcessEditorLauncher;
 
@@ -139,13 +150,9 @@ impl EditorLauncher for ProcessEditorLauncher {
                 editor.display()
             ));
         }
-        let args = EditorArgs {
-            project: Some(project.to_path_buf()),
-            engine: Some(engine.to_path_buf()),
-            from_dashboard: true,
-        };
+        let args = editor_launch_args(project, engine);
         Command::new(editor)
-            .args(args.to_args())
+            .args(args)
             .spawn()
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -316,7 +323,7 @@ fn curl_text(url: &str) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
 
-fn git_ok(mut cmd: Command) -> Result<(), String> {
+fn git_ok(cmd: &mut Command) -> Result<(), String> {
     let out = cmd.output().map_err(|e| format!("git: {e}"))?;
     if out.status.success() {
         Ok(())
@@ -325,5 +332,42 @@ fn git_ok(mut cmd: Command) -> Result<(), String> {
             "git: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launch_args_match_editor_contract() {
+        let project = Path::new("/work/game");
+        let engine = Path::new("/work/engine");
+        let args = editor_launch_args(project, engine);
+        let expected = EditorArgs {
+            project: Some(project.into()),
+            engine: Some(engine.into()),
+            from_dashboard: true,
+        }
+        .to_args();
+        assert_eq!(args, expected);
+        let text: Vec<String> = args
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            text,
+            vec![
+                "--project".to_owned(),
+                project.display().to_string(),
+                "--engine".to_owned(),
+                engine.display().to_string(),
+                "--from-dashboard".to_owned(),
+            ]
+        );
+        let parsed = EditorArgs::parse(&text);
+        assert_eq!(parsed.project.as_deref(), Some(project));
+        assert_eq!(parsed.engine.as_deref(), Some(engine));
+        assert!(parsed.from_dashboard);
     }
 }

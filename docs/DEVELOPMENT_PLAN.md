@@ -86,7 +86,7 @@ Git: remote cố định `https://github.com/PhuNope/cocos-editor-rust.git`, nh�
 |---|---|---|---|
 | D1.1 | Thiếu editor / thiếu engine | `service.rs`, `ui.rs` | Open khi chưa có editor mở lại D0, không thoát im. Thiếu engine folder thì message, UI không tự suy path lần hai. |
 | D1.2 | Nhớ lần chạy được | store | Bản active đã chọn còn sống lần sau. `editor_path` cũ vẫn là fallback. Test fake store. |
-| D1.3 | Đối chiếu `EditorArgs` | `infra.rs` chỗ spawn | Args khớp `cocos-shared/src/contract.rs`. Test bắt chuỗi args, không spawn process thật. |
+| D1.3 | Đối chiếu `EditorArgs` | `infra.rs` chỗ spawn | Args khớp `cocos-shared/src/contract.rs`. Test bắt chuỗi args, không spawn process thật. Đã code 2026-12-03: `editor_launch_args` + `launch_args_match_editor_contract`. |
 
 ### Phase D2 — Sắp project (kiểu Hub, bản nhỏ)
 
