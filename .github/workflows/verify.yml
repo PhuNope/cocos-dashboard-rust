@@ -48,7 +48,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev xvfb xauth libgl1-mesa-dri
+          sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev xvfb xauth libgl1-mesa-dri
+          python3 -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so")'
       - name: Install and record Rust
         shell: bash
         run: |
