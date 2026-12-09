@@ -48,7 +48,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev xvfb xauth libgl1-mesa-dri
       - name: Install and record Rust
         shell: bash
         run: |
@@ -62,3 +62,27 @@ jobs:
       - name: Locked debug build
         shell: bash
         run: cargo +"$RUST_TOOLCHAIN" build --locked ${{ matrix.features }}
+      - name: Render Dashboard Projects and Engines (Linux smoke)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          smoke="$(mktemp -d)"
+          trap 'rm -rf "$smoke"' EXIT
+          for page in projects engines; do
+            mkdir -p "$smoke/$page/config"
+            args=(--screenshot "$smoke/$page/window.png")
+            if [ "$page" = engines ]; then args+=(--screenshot-engines); fi
+            APPDATA="$smoke/$page/config" LIBGL_ALWAYS_SOFTWARE=1 \
+              timeout --kill-after=5s 60s xvfb-run -a -s '-screen 0 1280x800x24' \
+              ./target/debug/dashboard "${args[@]}"
+            python3 - "$smoke/$page/window.png" <<'PY'
+          import pathlib, struct, sys
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          assert len(data) > 1024, "Screenshot missing or too small"
+          assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", "Not a PNG"
+          width, height = struct.unpack(">II", data[16:24])
+          assert width >= 760 and height >= 460, (width, height)
+          print(f"Dashboard screenshot: {width}x{height}, {len(data)} bytes")
+          PY
+          done

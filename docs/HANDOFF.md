@@ -25,14 +25,14 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 
 ## Chưa kiểm chứng
 
-- D6.1 chưa Cargo build/test/UI; sandbox thiếu Cargo/Rustc và GitHub DNS trực tiếp. GitHub connector xác nhận dashboard releases rỗng tại thời điểm làm. Update hiện browser handoff để tải/thay thủ công, chưa download/replace/restart tự động; chưa có OS/arch + checksum/signature release contract. D6.2 cần verified helper/rollback. Không claim auto-install. Tag ổn định vX.Y.Z (hoặc X.Y.Z), CARGO_PKG_VERSION phải khớp release version khi đóng gói.
+- D6.1 đã pass locked build/unit tests ở G0; chưa nghiệm thu UI/network thật; sandbox thiếu Cargo/Rustc và GitHub DNS trực tiếp. GitHub connector xác nhận dashboard releases rỗng tại thời điểm làm. Update hiện browser handoff để tải/thay thủ công, chưa download/replace/restart tự động; chưa có OS/arch + checksum/signature release contract. D6.2 cần verified helper/rollback. Không claim auto-install. Tag ổn định vX.Y.Z (hoặc X.Y.Z), CARGO_PKG_VERSION phải khớp release version khi đóng gói.
 
 - UI thật: curl / git / cargo, double-click, trash, nút Get / update engine (git main). Cần thử clone lần đầu, pull, lỗi git, restart, và update metadata. Sandbox phiên này không có Cargo/network trực tiếp; chưa chạy build/test hoặc screenshot.
 - `cargo test` đầy đủ của editor (crate đó link `eframe`). Test trong Dashboard đã chạy được trên sandbox này sau khi bật tạm feature `x11` của `winit` (không commit thay đổi đó).
 
 ## Việc kế
 
-- Inspect Verify dashboard (G0) jobs; fix actual lock/compile failures before acceptance. D6.1 tests and D0/D4 UI still need verification, D6.2 remains planned.
+- Verify 47123389721 passed both platforms. Inspect the new Linux render-smoke gate; D0/D4 interactive acceptance and D6.1 real popup/network remain pending; D6.2 remains planned.
 
 1. Chưa làm tag project (D2) trước khi D0 được chạy trên UI thật.
 2. Nghiệm thu D4.4 (engine git chủ động, không thuộc D0). Không tự npm install/build engine.
@@ -49,6 +49,8 @@ Cuối mỗi phiên đẩy code: entry mới trên cùng trong *Log*.
 - Test D1.3 không được `Command::spawn`. Sửa args thì sửa `editor_launch_args`, không copy chuỗi trong `launch`.
 
 ## Log
+
+- 2026-12-09 — G0/D0 UI smoke: previous Verify 47123389721 passed Windows MSVC and Linux X11 locked tests/debug build (Linux 8 tests, including all 5 D6.1 tests). Add screenshot-only Engines tab selector and skip Editor release listing in screenshot mode (startup Dashboard update already skipped). Linux CI installs Xvfb/xauth/Mesa software driver, runs the actual debug Dashboard twice with isolated APPDATA and 60s timeout, validates nonempty PNG signature and minimum dimensions for Projects and Engines. This is rendering smoke only; no click automation, visual assertions, live Git/network, install or real update acceptance. No local GUI/Cargo execution; new CI pending. Editor 3b2c376 Verify 48277056686 was still in progress at inspection; leave it uninterrupted. No shared pin change, dependency, tag or release.
 
 - 2026-12-03 — G0 Dashboard CI baseline and portable config, pending actual run, no tag.
 

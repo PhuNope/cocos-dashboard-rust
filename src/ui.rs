@@ -18,7 +18,7 @@ use cocos_shared::style::ThemeProfile;
 use cocos_shared::theme;
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tab {
+pub(crate) enum Tab {
     Projects,
     Engines,
 }
@@ -59,7 +59,7 @@ pub struct DashboardApp {
 }
 
 impl DashboardApp {
-    pub fn new(ctx: &egui::Context, screenshot: Option<PathBuf>) -> Self {
+    pub(crate) fn new(ctx: &egui::Context, screenshot: Option<PathBuf>, initial_tab: Tab) -> Self {
         theme::install(ctx, &ThemeProfile::default());
         let store = JsonDashboardStore::default_location();
         let first_run = !store.file.exists();
@@ -90,7 +90,7 @@ impl DashboardApp {
         Self {
             svc,
             updates,
-            tab: Tab::Projects,
+            tab: initial_tab,
             search: String::new(),
             new_project: None,
             add_path: String::new(),
@@ -366,6 +366,13 @@ impl DashboardApp {
 
     fn load_releases(&mut self) {
         self.releases_loaded = true;
+        // Screenshot mode is a local render probe, not a live GitHub check.
+        if self.screenshot.is_some() {
+            self.release_tags.clear();
+            self.release_pick.clear();
+            self.releases_note = "Release lookup disabled in screenshot mode.".into();
+            return;
+        }
         match self.svc.list_releases() {
             Ok(list) => {
                 self.release_pick = list.first().map(|r| r.tag.clone()).unwrap_or_default();

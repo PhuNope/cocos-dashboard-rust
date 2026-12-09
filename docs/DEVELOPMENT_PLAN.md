@@ -128,7 +128,7 @@ Không nhầm với D0 (git của **editor**).
 
 | # | Việc | Xong khi |
 |---|---|---|
-| D6.1 | Startup release check + consent | Đã thêm code 2026-12-03: async GitHub latest stable của chính dashboard, so version số với CARGO_PKG_VERSION, bỏ draft/prerelease/invalid tag, popup changelog Update/Later, recheck, offline/404 không chặn. Update mở release chính thức để user tải/thay thủ công; không tự ghi đè. Screenshot skip network. 5 unit tests chưa chạy. |
+| D6.1 | Startup release check + consent | Đã thêm code 2026-12-03: async GitHub latest stable của chính dashboard, so version số với CARGO_PKG_VERSION, bỏ draft/prerelease/invalid tag, popup changelog Update/Later, recheck, offline/404 không chặn. Update mở release chính thức để user tải/thay thủ công; không tự ghi đè. Screenshot skip network. 5 unit tests pass ở G0 (47123389721); UI/network thật chưa nghiệm thu. |
 | D6.2 | Automatic verified self-update | Sau khi chủ repo chốt release contract: OS/arch manifest, SHA-256/signature, download staging, helper process chờ Dashboard thoát, atomic replace/backup/rollback, restart + health check; explicit consent, preserve dashboard.json/projects, không tự publish. |
 
 ## Ngoài phạm vi
@@ -147,4 +147,6 @@ Không nhầm với D0 (git của **editor**).
 3. `docs/HANDOFF.md` cập nhật.
 4. Push `main`. Không tag.
 
-- G0: Dashboard verification workflow pinned Editor sibling revision and Rust 1.100.1; Windows MSVC and Linux explicit X11 locked tests/debug build. Pending actual results; no release. See CI_AND_TOOLCHAIN.md.
+- G0: Dashboard verification workflow pinned Editor sibling revision and Rust 1.100.1; Windows MSVC and Linux explicit X11 locked tests/debug build. Verify 47123389721 passed Windows/Linux locked tests and debug build; no release. See CI_AND_TOOLCHAIN.md.
+
+- 2026-12-09 — G0/D0 UI smoke: previous Verify 47123389721 passed Windows MSVC and Linux X11 locked tests/debug build (Linux 8 tests, including all 5 D6.1 tests). Add screenshot-only Engines tab selector and skip Editor release listing in screenshot mode (startup Dashboard update already skipped). Linux CI installs Xvfb/xauth/Mesa software driver, runs the actual debug Dashboard twice with isolated APPDATA and 60s timeout, validates nonempty PNG signature and minimum dimensions for Projects and Engines. This is rendering smoke only; no click automation, visual assertions, live Git/network, install or real update acceptance. No local GUI/Cargo execution; new CI pending. Editor 3b2c376 Verify 48277056686 was still in progress at inspection; leave it uninterrupted. No shared pin change, dependency, tag or release.

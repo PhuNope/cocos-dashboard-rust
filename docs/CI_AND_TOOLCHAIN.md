@@ -16,3 +16,9 @@ rustflags = ["-C", "dlltool=C:/your/mingw/bin/dlltool.exe"]
 Use actual full MinGW binutils with assembler alongside dlltool. MSVC CI does not validate GNU. Linux local probe: install system OpenGL/X11 headers, run cargo +1.100.1 test --locked --features eframe/x11 and matching build. Do not mark target qualified from CI alone; screenshot/UI and Git/network workflows still need acceptance. D6.1 update tests included in workspace, D6.2 remains planned.
 
 At creation: no Dashboard CI result yet, no local Cargo/Rustc. Inspect actual run logs and record results before claiming acceptance.
+
+## UI smoke (2026-12-09)
+
+2026-12-09 — G0/D0 UI smoke: previous Verify 47123389721 passed Windows MSVC and Linux X11 locked tests/debug build (Linux 8 tests, including all 5 D6.1 tests). Add screenshot-only Engines tab selector and skip Editor release listing in screenshot mode (startup Dashboard update already skipped). Linux CI installs Xvfb/xauth/Mesa software driver, runs the actual debug Dashboard twice with isolated APPDATA and 60s timeout, validates nonempty PNG signature and minimum dimensions for Projects and Engines. This is rendering smoke only; no click automation, visual assertions, live Git/network, install or real update acceptance. No local GUI/Cargo execution; new CI pending. Editor 3b2c376 Verify 48277056686 was still in progress at inspection; leave it uninterrupted. No shared pin change, dependency, tag or release.
+
+Local Linux with Xvfb and software OpenGL: `xvfb-run -a ./target/debug/dashboard --screenshot /tmp/projects.png` and `xvfb-run -a ./target/debug/dashboard --screenshot /tmp/engines.png --screenshot-engines`. Set APPDATA to a fresh temporary directory for isolated settings. Both screenshot modes skip automatic network lookups; normal launch is unchanged. The CI check does not validate pixel content or user interactions.
