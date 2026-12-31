@@ -30,3 +30,9 @@ cargo run -- --screenshot shots/dash.png
 - Keep `.cargo/config.toml` portable; GNU dlltool override belongs in machine-local config. See `docs/CI_AND_TOOLCHAIN.md`; CI pins the shared Editor revision, Rust 1.100.1, and uses locked tests/build. Check actual jobs before claiming acceptance.
 
 - Dashboard self-update is separate from EditorInstaller: use update_model/service/infra, compare stable numeric version to CARGO_PKG_VERSION, only open official release page on consent. No in-place executable replacement until verified OS/arch artifact, digest/signature and rollback contract exists. Skip network in screenshot mode; unit tests use fakes.
+
+GD17: project identity resolves through the scaffolder port; Favorites and
+Recent are local catalog projections. Never fall back to a different assigned
+engine on Open. Inspect shared structural health, not runtime readiness;
+missing engine/project blocks launch. Dashboard Windows CI pins the exact
+Editor shared crate commit and uploads an executable preview, not release.

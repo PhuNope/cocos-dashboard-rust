@@ -26,6 +26,8 @@ pub trait ProjectScaffolder {
     fn create(&self, folder: &Path, template: &ProjectTemplate) -> Result<(), String>;
     /// Whether a folder looks like a project (has `assets/`).
     fn is_project(&self, folder: &Path) -> bool;
+    fn identity(&self,folder:&Path)->Result<std::path::PathBuf,String>{Ok(folder.to_owned())}
+    fn health(&self,project:&Path,engine:Option<&Path>)->cocos_shared::project_health::Health{cocos_shared::project_health::inspect(project,engine)}
 }
 
 pub trait EditorLauncher {

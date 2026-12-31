@@ -42,13 +42,33 @@ impl DashboardStore for JsonDashboardStore {
         if let Some(d) = self.file.parent() {
             fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        let tmp = self.file.with_extension("json.tmp");
-        fs::write(
-            &tmp,
-            serde_json::to_string_pretty(s).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        fs::rename(&tmp, &self.file).map_err(|e| e.to_string())
+        use std::io::Write;
+        let baseline=match fs::symlink_metadata(&self.file){
+            Ok(m) if m.file_type().is_file()&&m.len()<=4*1024*1024=>Some(fs::read(&self.file).map_err(|e|e.to_string())?),
+            Ok(_)=>return Err("Dashboard catalog is not a bounded regular file".into()),
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>None,
+            Err(e)=>return Err(e.to_string())
+        };
+        let mut data=match &baseline{
+            Some(bytes)=>serde_json::from_slice::<serde_json::Value>(bytes).map_err(|_|"Invalid existing dashboard catalog; preserve file")?,
+            None=>serde_json::json!({})
+        };
+        let known=serde_json::to_value(s).map_err(|e|e.to_string())?;
+        let object=data.as_object_mut().ok_or("Existing Dashboard catalog is not an object")?;
+        for (key,value) in known.as_object().ok_or("Invalid Dashboard state")?{object.insert(key.clone(),value.clone());}
+        let bytes=serde_json::to_vec_pretty(&data).map_err(|e|e.to_string())?;
+        if bytes.len()>4*1024*1024{return Err("Dashboard state exceeds 4 MiB".into())}
+        let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let tmp=self.file.with_extension(format!("{}.{}.tmp",std::process::id(),nonce));
+        let mut created=false;
+        let result=(||{
+            let mut f=fs::OpenOptions::new().create_new(true).write(true).open(&tmp).map_err(|e|e.to_string())?;created=true;
+            f.write_all(&bytes).and_then(|_|f.sync_all()).map_err(|e|e.to_string())?;drop(f);
+            let current=match fs::read(&self.file){Ok(b)=>Some(b),Err(e)if e.kind()==std::io::ErrorKind::NotFound=>None,Err(e)=>return Err(e.to_string())};
+            if current!=baseline{return Err("Dashboard catalog changed while saving".into())}
+            fs::rename(&tmp,&self.file).map_err(|e|e.to_string())
+        })();
+        if result.is_err()&&created{let _=fs::remove_file(&tmp);}result
     }
 }
 
@@ -116,6 +136,7 @@ impl ProjectScaffolder for DataScaffolder {
         Ok(())
     }
 
+    fn identity(&self,folder:&Path)->Result<PathBuf,String>{folder.canonicalize().map_err(|e|e.to_string())}
     fn is_project(&self, folder: &Path) -> bool {
         folder.join("assets").is_dir()
     }

@@ -42,6 +42,8 @@ pub struct ProjectEntry {
     /// Seconds since 1970 of the last open; 0 = never.
     #[serde(default)]
     pub last_opened: u64,
+    #[serde(default)]
+    pub favorite: bool,
 }
 
 /// Everything the Dashboard remembers between runs.

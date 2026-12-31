@@ -38,3 +38,10 @@ On normal startup, Dashboard checks its own latest stable GitHub Release in a ba
 ### Verification
 
 See [CI and toolchain](docs/CI_AND_TOOLCHAIN.md) for the pinned sibling checkout and non-release Windows MSVC/Linux X11 verification workflow. CI status must be checked before claiming build support.
+
+## GD17 project workflow
+Projects has All / Recent / Favorites, persisted Pin and per-project Health.
+An unavailable assigned engine must be replaced explicitly; the Dashboard
+never silently launches a different engine. Health is a bounded read-only
+structural project/engine check, not runtime qualification. Windows Dashboard
+CI builds and uploads the exact pinned shared-crate preview executable.

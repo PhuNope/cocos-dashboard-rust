@@ -152,8 +152,29 @@ impl DashboardService {
     /// Projects, most recently opened first.
     pub fn projects(&self) -> Vec<ProjectEntry> {
         let mut v = self.state.projects.clone();
-        v.sort_by(|a, b| b.last_opened.cmp(&a.last_opened).then(a.name.cmp(&b.name)));
+        v.sort_by(|a, b| b.favorite.cmp(&a.favorite).then(b.last_opened.cmp(&a.last_opened)).then(a.name.cmp(&b.name)));
         v
+    }
+
+    pub fn project_rows(&self,filter:usize,query:&str)->Vec<ProjectEntry>{
+        let q=query.trim().to_lowercase();
+        let mut rows:Vec<_>=self.projects().into_iter().filter(|p|(filter==0||filter==1&&p.last_opened>0||filter==2&&p.favorite)
+            &&(q.is_empty()||p.name.to_lowercase().contains(&q)||p.path.to_string_lossy().to_lowercase().contains(&q))).collect();
+        if filter==1{rows.sort_by(|a,b|b.last_opened.cmp(&a.last_opened).then(a.name.cmp(&b.name)));}
+        rows
+    }
+    pub fn project_health(&self, folder:&Path)->Result<cocos_shared::project_health::Health,String>{
+        let p=self.state.projects.iter().find(|p|p.path==folder).ok_or("Unknown project")?;
+        let engine=self.engine(&p.engine);
+        let mut h=self.scaffolder.health(folder,engine.as_ref().map(|e|e.path.as_path()));
+        if engine.is_none(){h.add("error","Engine","Assigned engine is unavailable. Choose a replacement explicitly.");}
+        if self.editor_program().is_none(){h.add("error","Editor","No available Editor executable");}
+        Ok(h)
+    }
+    pub fn toggle_favorite(&mut self,folder:&Path)->Result<bool,String>{
+        let mut next=self.state.clone();let p=next.projects.iter_mut().find(|p|p.path==folder).ok_or("Unknown project")?;
+        p.favorite=!p.favorite;let flag=p.favorite;
+        self.store.save(&next)?;self.state=next;Ok(flag)
     }
 
     pub fn templates(&self) -> Vec<ProjectTemplate> {
@@ -186,8 +207,10 @@ impl DashboardService {
             .into_iter()
             .find(|t| t.id == template_id)
             .ok_or("choose a template")?;
+        if self.engine(engine).is_none(){return Err("Choose an installed engine before creating a project".into())}
         let folder = location.join(name);
         self.scaffolder.create(&folder, &template)?;
+        let folder=self.scaffolder.identity(&folder)?;
         self.state.projects_folder = Some(location.to_path_buf());
         self.state.projects.retain(|p| p.path != folder);
         self.state.projects.push(ProjectEntry {
@@ -195,6 +218,7 @@ impl DashboardService {
             path: folder.clone(),
             engine: engine.to_owned(),
             last_opened: 0,
+            favorite:false,
         });
         self.save();
         self.log.push(format!("Created {}", folder.display()));
@@ -208,9 +232,11 @@ impl DashboardService {
                 folder.display()
             ));
         }
-        if self.state.projects.iter().any(|p| p.path == folder) {
+        let identity=self.scaffolder.identity(folder)?;
+        if self.state.projects.iter().any(|p|self.scaffolder.identity(&p.path).ok().as_ref()==Some(&identity)||p.path==identity){
             return Err("That project is already in the list".into());
         }
+        let folder=identity.as_path();
         let name = folder
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -221,6 +247,7 @@ impl DashboardService {
             path: folder.to_path_buf(),
             engine,
             last_opened: 0,
+            favorite:false,
         });
         self.save();
         Ok(())
@@ -233,10 +260,12 @@ impl DashboardService {
     }
 
     pub fn set_project_engine(&mut self, folder: &Path, engine: &str) {
-        if let Some(p) = self.state.projects.iter_mut().find(|p| p.path == folder) {
-            p.engine = engine.to_owned();
+        if self.engine(engine).is_none(){self.log.push("Choose an installed engine".into());return;}
+        let mut next=self.state.clone();
+        if let Some(p)=next.projects.iter_mut().find(|p|p.path==folder){
+            p.engine=engine.to_owned();
+            match self.store.save(&next){Ok(())=>self.state=next,Err(e)=>self.log.push(format!("Engine assignment not saved: {e}"))}
         }
-        self.save();
     }
 
     /// Start the editor on a project with its engine.
@@ -250,8 +279,10 @@ impl DashboardService {
             .ok_or("unknown project")?;
         let engine = self
             .engine(&p.engine)
-            .or_else(|| self.default_engine())
-            .ok_or("No engine: install Cocos Creator or add a custom engine (Engines)")?;
+            .ok_or("Assigned engine unavailable; explicitly choose a replacement in the project card")?;
+        let health=self.project_health(folder)?;
+        if health.blocked(){return Err(health.findings.iter().filter(|f|f.level=="error").map(|f|f.message.as_str()).collect::<Vec<_>>().join("; "))}
+        for finding in health.findings.iter().filter(|f|f.level=="warning"){self.log.push(format!("{}: {}",finding.area,finding.message));}
         if !folder.is_dir() {
             return Err(format!("{} doesn't exist any more", folder.display()));
         }
@@ -259,12 +290,8 @@ impl DashboardService {
             .editor_program()
             .ok_or("No editor yet. Choose a release, git main, or a custom folder.")?;
         self.launcher.launch(&editor, folder, &engine.path)?;
-        let known: Vec<String> = self.engines().into_iter().map(|e| e.id).collect();
         if let Some(e) = self.state.projects.iter_mut().find(|x| x.path == folder) {
             e.last_opened = now();
-            if !known.contains(&e.engine) {
-                e.engine = engine.id.clone();
-            }
         }
         self.save();
         self.log
@@ -503,5 +530,41 @@ mod git_engine_tests {
         assert_eq!(state.custom_engines.len(), 1);
         assert_eq!(state.custom_engines[0].version, "3.8.9");
         assert_eq!(state.default_engine.as_deref(), Some("builtin:other"));
+    }
+}
+
+#[cfg(test)]
+mod gd17_tests{
+    use super::*;
+    use std::{cell::RefCell,rc::Rc,fs};
+    use crate::{infra::{JsonDashboardStore,DataScaffolder,GitHubEditorInstaller},model::EngineSource};
+    struct Known(EngineEntry);
+    impl EngineCatalog for Known{
+        fn discover_builtin(&self)->Vec<EngineEntry>{vec![self.0.clone()]}
+        fn inspect_custom(&self,_:&Path)->Result<EngineEntry,String>{Ok(self.0.clone())}
+        fn create_custom(&self,_:&Path,_:&Path)->Result<Receiver<EngineEvent>,String>{Err("not used".into())}
+    }
+    struct Launcher(Rc<RefCell<Vec<PathBuf>>>);
+    impl EditorLauncher for Launcher{
+        fn locate(&self,_:Option<&Path>)->Option<PathBuf>{Some("fixture-editor.exe".into())}
+        fn launch(&self,_:&Path,_:&Path,engine:&Path)->Result<(),String>{self.0.borrow_mut().push(engine.to_owned());Ok(())}
+        fn reveal(&self,_:&Path)->Result<(),String>{Ok(())}
+    }
+    #[test]fn gd17_projects_favorite_recent_identity_and_missing_engine_never_fallback(){
+        let root=std::env::temp_dir().join(format!("dashboard-gd17-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&root).unwrap();struct Cleanup(PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}let _clean=Cleanup(root.clone());
+        let engine=root.join("engine");fs::create_dir_all(engine.join("cocos")).unwrap();fs::write(engine.join("package.json"),r#"{"version":"3.8.8"}"#).unwrap();
+        let a=root.join("A");let b=root.join("B");for p in [&a,&b]{fs::create_dir_all(p.join("assets")).unwrap();}
+        let known=EngineEntry{id:"builtin:3.8.8".into(),name:"Fixture".into(),version:"3.8.8".into(),path:engine.clone(),source:EngineSource::Builtin};
+        let store=JsonDashboardStore{file:root.join("dashboard.json")};let launches=Rc::new(RefCell::new(vec![]));
+        let mut svc=DashboardService::new(Box::new(store),Box::new(Known(known.clone())),Box::new(DataScaffolder),Box::new(Launcher(launches.clone())),Box::new(GitHubEditorInstaller));
+        svc.add_existing(&a).unwrap();svc.add_existing(&b).unwrap();assert!(svc.add_existing(&a.join(".")).is_err());
+        let a=a.canonicalize().unwrap();let b=b.canonicalize().unwrap();
+        svc.toggle_favorite(&a).unwrap();assert_eq!(svc.project_rows(2,"")[0].path,a);
+        svc.state.projects.iter_mut().find(|p|p.path==a).unwrap().engine="missing".into();
+        assert!(svc.project_health(&a).unwrap().blocked());assert!(svc.open_project(&a).is_err());assert!(launches.borrow().is_empty());
+        svc.set_project_engine(&a,&known.id);assert!(!svc.project_health(&a).unwrap().blocked());
+        svc.open_project(&b).unwrap();assert_eq!(&*launches.borrow(),&[engine]);assert_eq!(svc.project_rows(1,"")[0].path,b);
+        let saved=JsonDashboardStore{file:root.join("dashboard.json")}.load();assert!(saved.projects.iter().any(|p|p.path==a&&p.favorite));
     }
 }

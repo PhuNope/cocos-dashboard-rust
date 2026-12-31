@@ -35,6 +35,8 @@ pub struct DashboardApp {
     updates: super::update_service::DashboardUpdates,
     tab: Tab,
     search: String,
+    project_filter:usize,
+    project_health:Option<(PathBuf,cocos_shared::project_health::Health)>,
     new_project: Option<NewProject>,
     add_path: String,
     engine_path: String,
@@ -92,6 +94,8 @@ impl DashboardApp {
             updates,
             tab: initial_tab,
             search: String::new(),
+            project_filter:0,
+            project_health:None,
             new_project: None,
             add_path: String::new(),
             engine_path: String::new(),
@@ -193,12 +197,22 @@ impl DashboardApp {
             });
         });
         ui.separator();
+        ui.horizontal(|ui|{for (i,label) in ["All","Recent","Favorites"].iter().enumerate(){ui.selectable_value(&mut self.project_filter,i,*label);}});
+        if let Some((path,health))=&self.project_health{
+            ui.group(|ui|{
+                ui.strong(format!("Health · {}",path.display()));
+                ui.label(format!("Engine version {} · managed V2 {}",health.engine_version.as_deref().unwrap_or("unknown"),if health.managed_stage{"producer present"}else{"not present"}));
+                if health.findings.is_empty(){ui.label("Structural checks clear (not runtime qualification)");}
+                for f in &health.findings{ui.label(format!("{} · {}: {}",f.level,f.area,f.message));}
+            });
+            if ui.button("Close Health").clicked(){self.project_health=None;}
+        }
         let engines = self.svc.engines();
-        let projects = self.svc.projects();
+        let projects = self.svc.project_rows(self.project_filter,&self.search);
         if projects.is_empty() {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("No projects yet").size(16.0));
+                ui.label(RichText::new("No matching projects").size(16.0));
                 ui.label(
                     RichText::new(
                         "Create one with New Project, or add an existing project folder.",
@@ -208,10 +222,10 @@ impl DashboardApp {
             });
             return;
         }
-        let q = self.search.to_lowercase();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            for p in projects.into_iter().filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.path.to_string_lossy().to_lowercase().contains(&q)) {
+            for p in projects.into_iter() {
                 let exists = p.path.is_dir();
+                let assigned=engines.iter().any(|e|e.id==p.engine&&e.path.is_dir());
                 // The whole card senses clicks before its buttons do, so they still win; a
                 // double-click anywhere else on it opens the project.
                 let card = ui.scope_builder(egui::UiBuilder::new().id_salt(("card", &p.path)).sense(egui::Sense::click()), |ui| {
@@ -227,9 +241,11 @@ impl DashboardApp {
                             ui.label(RichText::new(when).small().color(pal.text_weak));
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add_enabled(exists, egui::Button::new(RichText::new("Open").strong()).min_size(egui::vec2(70.0, 26.0))).clicked() {
+                            if ui.add_enabled(exists&&assigned, egui::Button::new(RichText::new("Open").strong()).min_size(egui::vec2(70.0, 26.0))).clicked() {
                                 self.open_project(&p.path);
                             }
+                            if ui.small_button(if p.favorite{"Unpin"}else{"Pin"}).clicked(){let r=self.svc.toggle_favorite(&p.path);self.report(r);}
+                            if ui.small_button("Health").clicked(){let r=self.svc.project_health(&p.path);if let Some(h)=self.report(r){self.project_health=Some((p.path.clone(),h));}}
                             if theme::trash_button(ui, 26.0, "Remove from the list (the project's files are kept)").clicked() {
                                 self.svc.remove_project(&p.path);
                             }
@@ -263,7 +279,7 @@ impl DashboardApp {
                     });
                 });
                 });
-                if card.response.double_clicked() && exists {
+                if card.response.double_clicked() && exists&&assigned {
                     self.open_project(&p.path);
                 }
                 card.response.on_hover_text(if exists { "Double-click to open" } else { "The folder is missing" });
